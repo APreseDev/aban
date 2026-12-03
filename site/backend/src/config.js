@@ -1,0 +1,67 @@
+import crypto from 'node:crypto'
+
+export function loadConfig(env = process.env) {
+  const production = env.NODE_ENV === 'production'
+  let secret = env.AUTH_SECRET
+  if (!secret || secret.length < 32) {
+    if (production) throw new Error('AUTH_SECRET باید حداقل ۳۲ نویسه باشد (محیط production).')
+    secret = crypto.randomBytes(32).toString('hex')
+    console.warn('[config] AUTH_SECRET تنظیم نشده؛ کلید موقت ساخته شد (با هر اجرا عوض می‌شود و توکن‌ها باطل می‌شوند).')
+  }
+  if (production && !env.DATABASE_URL) throw new Error('DATABASE_URL باید تنظیم شود (محیط production).')
+  return {
+    production,
+    port: Number(env.PORT) || 3000,
+    siteUrl: (env.SITE_URL || '').replace(/\/$/, ''),
+    // PostgreSQL: postgres://کاربر:رمز@میزبان:5432/نام_دیتابیس
+    databaseUrl: env.DATABASE_URL || (production ? '' : 'postgres://postgres:postgres@localhost:5432/aban'),
+    // ارائه‌دهنده‌های قابل تعویض (فایل src/providers/<نوع>/<نام>.js)؛ تا زمان تهیهٔ سرویس واقعی fake
+    providers: {
+      payment: env.PAYMENT_PROVIDER || 'fake',
+      installment: env.INSTALLMENT_PROVIDER || 'fake',
+      sms: env.SMS_PROVIDER || 'fake',
+      email: env.EMAIL_PROVIDER || 'fake',
+    },
+    // روی production ارائه‌دهندهٔ فیک بدون این پرچم بالا نمی‌آید (هر کسی می‌توانست «پرداخت موفق» بزند)
+    allowFakeProviders: env.ALLOW_FAKE_PROVIDERS === 'true',
+    dbPoolMax: Number(env.DB_POOL_MAX) || 10,
+    dbSsl: env.DB_SSL === 'true', // برای دیتابیس‌های مدیریت‌شده (ابری) که SSL می‌خواهند
+    uploadDir: env.UPLOAD_DIR || './uploads',
+    uploadLimit: 3 * 1024 * 1024,
+    docUploadLimit: 15 * 1024 * 1024, // کاتالوگ/دیتاشیت PDF
+    fileUploadLimit: 15 * 1024 * 1024, // کاتالوگ/دیتاشیت PDF
+    secret,
+    corsOrigins: (env.CORS_ORIGIN || 'http://localhost:5173').split(',').map((s) => s.trim()).filter(Boolean),
+    trustProxy: env.TRUST_PROXY === 'true',
+    tokenTtlSec: 7 * 24 * 3600,
+    limits: {
+      // سقف بر اساس IP است و بسیاری از کاربران موبایل در ایران پشت یک IP مشترک‌اند، پس سخاوتمندانه‌تر است؛
+      // حدس رمز یک حساب مشخص با سقف جداگانهٔ «به‌ازای شماره» (authPhone) محدود می‌شود.
+      auth: { windowMs: 15 * 60_000, max: 40 },
+      authPhone: { windowMs: 15 * 60_000, max: 10 },
+      track: { windowMs: 15 * 60_000, max: 30 },
+      orders: { windowMs: 60 * 60_000, max: 60 },
+      contact: { windowMs: 60 * 60_000, max: 5 },
+      reviews: { windowMs: 60 * 60_000, max: 10 },
+      otp: { windowMs: 15 * 60_000, max: 20 },
+      pay: { windowMs: 15 * 60_000, max: 40 },
+      proforma: { windowMs: 60 * 60_000, max: 20 },
+      fakeGateway: { windowMs: 15 * 60_000, max: 120 },
+      suggest: { windowMs: 60_000, max: 120 },
+      questions: { windowMs: 60 * 60_000, max: 10 },
+      alerts: { windowMs: 60 * 60_000, max: 20 },
+      returns: { windowMs: 60 * 60_000, max: 10 },
+      cart: { windowMs: 60_000, max: 60 },
+      partner: { windowMs: 60 * 60_000, max: 5 },
+      materials: { windowMs: 15 * 60_000, max: 30 },
+      rfq: { windowMs: 60 * 60_000, max: 10 },
+      warranty: { windowMs: 60 * 60_000, max: 15 },
+      service: { windowMs: 60 * 60_000, max: 10 },
+    },
+    bodyLimit: 100 * 1024,
+    // کش پاسخ‌های عمومی کاتالوگ در حافظه (با هر تغییر/سفارش فوراً باطل می‌شود؛ این مدت فقط برای تغییرهای پس‌زمینه مثل نرخ دلار است)
+    cacheTtlMs: Number(env.CACHE_TTL_MS ?? 15_000),
+    // ورود با کد پیامکی
+    otp: { ttlSec: 300, resendSec: 60, maxPerHour: 5, maxAttempts: 5 },
+  }
+}

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="آبان؛ فروشگاه اینترنتی تجهیزات ساختمانی و تأسیساتی" />
+    <meta name="theme-color" content="#A40D19" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="fa_IR" />
+    <meta property="og:site_name" content="آبان" />
+    <meta property="og:title" content="آبان | فروشگاه تجهیزات ساختمانی و تأسیساتی" />
+    <meta property="og:description" content="آبان؛ فروشگاه اینترنتی تجهیزات ساختمانی و تأسیساتی" />
+    <meta name="twitter:card" content="summary" />
+    <link rel="icon" href="/favicon.png" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <title>آبان | فروشگاه تجهیزات ساختمانی و تأسیساتی</title>
+    <style>
+      #splash{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:#fff;transition:opacity .25s ease}
+      #splash.out{opacity:0;pointer-events:none}
+      #splash .mark{width:84px;height:92px;-webkit-mask:url(/logo.png) center/contain no-repeat;mask:url(/logo.png) center/contain no-repeat;
+        background:linear-gradient(110deg,#d4d4d4 0%,#d4d4d4 35%,#111 50%,#A40D19 58%,#d4d4d4 72%,#d4d4d4 100%);background-size:300% 100%;animation:splash-sweep .8s linear infinite}
+      @keyframes splash-sweep{from{background-position:100% 0}to{background-position:0 0}}
+      @media (prefers-reduced-motion:reduce){#splash .mark{animation:none;background:#111}}
+    </style>
+  </head>
+  <body>
+    <div id="splash" role="status" aria-label="در حال بارگذاری"><div class="mark"></div></div>
+    <script>
+      (function(){var t0=Date.now(),done=false;
+        window.__hideSplash=function(){if(done)return;done=true;var el=document.getElementById('splash');if(!el)return;
+          setTimeout(function(){el.className='out';setTimeout(function(){el.remove()},300)},Math.max(0,500-(Date.now()-t0)))};
+        setTimeout(window.__hideSplash,8000)})();
+    </script>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

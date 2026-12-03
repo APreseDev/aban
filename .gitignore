@@ -1,0 +1,7 @@
+﻿node_modules/
+dist/
+site/project/dist/
+site/backend/data/
+*.log
+.env
+!*.env.example

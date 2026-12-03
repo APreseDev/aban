@@ -1,0 +1,20 @@
+# PostgreSQL محلی برای توسعه: npm run db:up
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aban
+      POSTGRES_PASSWORD: aban
+      POSTGRES_DB: aban
+    ports: ['5432:5432']
+    volumes:
+      - aban-pg:/var/lib/postgresql/data
+      - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/10-test-db.sql:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U aban -d aban']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+volumes:
+  aban-pg:

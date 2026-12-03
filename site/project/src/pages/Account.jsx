@@ -1,0 +1,147 @@
+import { useEffect, useState } from 'react'
+import { Container, PageTitle, Button } from '../components/ui/index.jsx'
+import { Link, useRouter } from '../router.jsx'
+import { useAuth } from '../context/AuthContext.jsx'
+import { api } from '../api/client.js'
+import { formatPrice, toFa } from '../utils/format.js'
+import OrderDetails, { statusFa } from '../components/shop/OrderDetails.jsx'
+import { useData } from '../context/DataContext.jsx'
+
+const inp = 'h-10 w-full rounded-md border border-silver bg-white px-3 text-[14px] focus:border-primary'
+const card = 'rounded-xl bg-white p-5 shadow-raised'
+
+function Profile() {
+  const { token, user, setUser } = useAuth()
+  const [name, setName] = useState(user.name)
+  const [msg, setMsg] = useState(null)
+  const save = async (e) => {
+    e.preventDefault(); setMsg(null)
+    try { setUser(await api('/api/auth/me', { method: 'PATCH', token, body: { name } })); setMsg({ ok: true, t: 'ذخیره شد.' }) } catch (x) { setMsg({ t: x.details?.name || x.message }) }
+  }
+  return (
+    <form onSubmit={save} className={`${card} space-y-3`} noValidate>
+      <h2 className="border-s-4 border-ink ps-2 text-[15px] font-semibold">مشخصات</h2>
+      <VerifyPhone />
+      <div><label htmlFor="pf-phone" className="mb-1 block text-[13px] font-medium">شماره موبایل</label><input id="pf-phone" dir="ltr" readOnly value={user.phone} className={`${inp} bg-snow`} /></div>
+      <div><label htmlFor="pf-name" className="mb-1 block text-[13px] font-medium">نام</label><input id="pf-name" value={name} onChange={(e) => setName(e.target.value)} className={inp} /></div>
+      <Button type="submit">ذخیره</Button>
+      {msg && <p role={msg.ok ? 'status' : 'alert'} className={`text-[13px] ${msg.ok ? 'text-green-700' : 'text-primary'}`}>{msg.t}</p>}
+    </form>
+  )
+}
+
+// تأیید شمارهٔ موبایل با کد پیامکی
+function VerifyPhone() {
+  const { token, user, setUser } = useAuth()
+  const { site } = useData()
+  const [step, setStep] = useState(0)
+  const [code, setCode] = useState('')
+  const [dev, setDev] = useState('')
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+  if (user?.phoneVerified) return <p className="text-[13px] text-green-700">شمارهٔ موبایل شما تأیید شده است.</p>
+  const fd = (x) => x.replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/\s/g, '')
+  const send = async () => { setBusy(true); setMsg(''); try { const r = await api('/api/auth/otp/request', { method: 'POST', token, body: { purpose: 'verify' } }); setStep(1); setDev(r.devCode || '') } catch (x) { setMsg(x.message) } finally { setBusy(false) } }
+  const confirm = async (e) => { e.preventDefault(); setBusy(true); setMsg(''); try { setUser(await api('/api/auth/otp/verify-phone', { method: 'POST', token, body: { code: fd(code) } })) } catch (x) { setMsg(x.details?.code || x.message) } finally { setBusy(false) } }
+  return (
+    <div className="space-y-2 rounded-lg bg-snow p-3 text-[13px]">
+      <p>شمارهٔ موبایل شما هنوز تأیید نشده است. {site.providers?.sms?.test && <span className="rounded-full bg-gold/25 px-2 py-0.5 text-[11px] font-semibold">پیامک آزمایشی</span>}</p>
+      {step === 0 ? <button type="button" disabled={busy} onClick={send} className="text-primary hover:underline">ارسال کد تأیید</button> : (
+        <form onSubmit={confirm} className="flex flex-wrap items-center gap-2" noValidate>
+          {dev && <span>کد آزمایشی: <strong dir="ltr">{dev}</strong></span>}
+          <input aria-label="کد تأیید" dir="ltr" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)} className="h-9 w-32 rounded-md border border-silver bg-white px-2" />
+          <button type="submit" disabled={busy} className="text-primary hover:underline">تأیید</button>
+        </form>
+      )}
+      {msg && <p role="alert" className="text-primary">{msg}</p>}
+    </div>
+  )
+}
+
+function Password() {
+  const { token, accept, user } = useAuth()
+  const [f, setF] = useState({ current: '', password: '', password2: '' })
+  const [err, setErr] = useState({})
+  const [msg, setMsg] = useState(null)
+  const on = (k) => (e) => { setF({ ...f, [k]: e.target.value }); setErr({ ...err, [k]: undefined }) }
+  const save = async (e) => {
+    e.preventDefault(); setMsg(null)
+    const n = {}
+    if (!f.current) n.current = 'رمز فعلی را وارد کنید.'
+    if (f.password.length < 8) n.password = 'رمز جدید باید حداقل ۸ نویسه باشد.'
+    if (f.password2 !== f.password) n.password2 = 'تکرار رمز یکسان نیست.'
+    setErr(n); if (Object.keys(n).length) return
+    try { accept(await api('/api/auth/password', { method: 'POST', token, body: { current: f.current, password: f.password } })); setF({ current: '', password: '', password2: '' }); setMsg({ ok: true, t: 'رمز عبور تغییر کرد.' }) }
+    catch (x) { setErr(x.details || {}); setMsg({ t: x.message }) }
+  }
+  const field = (k, label, ac) => (
+    <div><label htmlFor={`pw-${k}`} className="mb-1 block text-[13px] font-medium">{label}</label>
+      <input id={`pw-${k}`} type="password" dir="ltr" autoComplete={ac} value={f[k]} onChange={on(k)} aria-invalid={!!err[k]} className={inp} />
+      {err[k] && <p className="mt-1 text-[12px] text-primary">{err[k]}</p>}</div>
+  )
+  return (
+    <form onSubmit={save} className={`${card} space-y-3`} noValidate>
+      <h2 className="border-s-4 border-ink ps-2 text-[15px] font-semibold">تغییر رمز عبور</h2>
+      <input type="text" autoComplete="username" value={user.phone} readOnly hidden />
+      {field('current', 'رمز فعلی', 'current-password')}{field('password', 'رمز جدید', 'new-password')}{field('password2', 'تکرار رمز جدید', 'new-password')}
+      <Button type="submit">تغییر رمز</Button>
+      {msg && <p role={msg.ok ? 'status' : 'alert'} className={`text-[13px] ${msg.ok ? 'text-green-700' : 'text-primary'}`}>{msg.t}</p>}
+    </form>
+  )
+}
+
+function Orders() {
+  const { token } = useAuth()
+  const { site } = useData()
+  const [orders, setOrders] = useState(null)
+  const [err, setErr] = useState('')
+  const [open, setOpen] = useState(null)
+  const [busy, setBusy] = useState(null)
+  useEffect(() => { api('/api/orders/mine', { token }).then(setOrders).catch((x) => setErr(x.message)) }, [token])
+  const cancel = async (o) => {
+    if (!window.confirm(`سفارش ${o.code} لغو شود؟`)) return
+    setBusy(o.id); setErr('')
+    try { const r = await api(`/api/orders/${o.id}/cancel`, { method: 'POST', token }); setOrders((l) => l.map((x) => (x.id === o.id ? r : x))) }
+    catch (x) { setErr(x.message) } finally { setBusy(null) }
+  }
+  return (
+    <section className={card} aria-labelledby="mo">
+      <h2 id="mo" className="mb-3 border-s-4 border-ink ps-2 text-[15px] font-semibold">سفارش‌های من</h2>
+      {err && <p role="alert" className="mb-2 text-primary">{err}</p>}
+      {!orders && !err && <p role="status" className="text-muted">در حال بارگذاری…</p>}
+      {orders?.length === 0 && <p className="rounded-lg bg-snow p-5 text-center text-[13px] text-muted">هنوز سفارشی ثبت نکرده‌اید. <Link to="/shop/" className="text-primary hover:underline">رفتن به فروشگاه</Link></p>}
+      <ul className="space-y-3">
+        {orders?.map((o) => (
+          <li key={o.id} className="rounded-lg border border-silver/70 p-3 text-[13px]">
+            <div className="flex flex-wrap items-center justify-between gap-2"><strong dir="ltr">{o.code}</strong><span className="rounded-full bg-snow px-2.5 py-0.5 text-[12px] font-medium text-primary">{statusFa[o.status] || o.status}</span></div>
+            <ul className="mt-2 text-muted">{o.items.map((i, k) => <li key={k}>{i.name} × {toFa(i.qty)}</li>)}</ul>
+            <p className="mt-2 font-semibold">مجموع: {formatPrice(o.total)}</p>
+            <div className="mt-2 flex flex-wrap gap-3 text-[12px]">
+              <button type="button" aria-expanded={open === o.id} onClick={() => setOpen(open === o.id ? null : o.id)} className="text-primary hover:underline">{open === o.id ? 'بستن جزئیات' : 'جزئیات و فاکتور'}</button>
+              {o.status === 'pending' && <button type="button" disabled={busy === o.id} onClick={() => cancel(o)} className="text-primary hover:underline disabled:opacity-50">{busy === o.id ? 'در حال لغو…' : 'لغو سفارش'}</button>}
+            </div>
+            {open === o.id && <div className="mt-3 border-t border-silver/60 pt-3"><OrderDetails o={o} siteName={site.name} /></div>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+export default function Account() {
+  const { user, checking, logout } = useAuth()
+  const { navigate } = useRouter()
+  useEffect(() => { if (!checking && !user) navigate('/login/?next=/account/', { replace: true }) }, [checking, user, navigate])
+  if (!user) return <p role="status" className="py-24 text-center text-muted">در حال بررسی ورود…</p>
+  return (
+    <>
+      <PageTitle sub={`${user.name}، خوش آمدید.`}>حساب کاربری</PageTitle>
+      <Container className="grid items-start gap-4 pb-8 md:grid-cols-2">
+        <div className="space-y-4"><Profile /><Password />
+          <div className="flex flex-wrap gap-2">{user.role === 'admin' && <Button to="/admin/" variant="brand">پنل مدیریت</Button>}<Button variant="outline" onClick={() => { logout(); navigate('/') }}>خروج از حساب</Button></div>
+        </div>
+        <Orders />
+      </Container>
+    </>
+  )
+}

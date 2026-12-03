@@ -1,0 +1,1123 @@
+{
+ "categories": [
+  {
+   "slug": "faucets",
+   "name": "شیرآلات",
+   "confirmed": true,
+   "sort": 0,
+   "children": [
+    {
+     "slug": "all-faucets",
+     "name": "همه شیرآلات",
+     "confirmed": true
+    }
+   ]
+  },
+  {
+   "slug": "heating",
+   "name": "گرمایشی",
+   "confirmed": true,
+   "sort": 1,
+   "children": []
+  },
+  {
+   "slug": "sanitary",
+   "name": "لوازم بهداشتی",
+   "confirmed": false,
+   "sort": 2,
+   "children": []
+  },
+  {
+   "slug": "pipes-fittings",
+   "name": "لوله و اتصالات",
+   "confirmed": false,
+   "sort": 3,
+   "children": []
+  },
+  {
+   "slug": "drip-irrigation",
+   "name": "تجهیزات آبیاری قطره‌ای",
+   "confirmed": false,
+   "sort": 4,
+   "children": []
+  },
+  {
+   "slug": "cleaning",
+   "name": "محصولات نظافتی",
+   "confirmed": false,
+   "sort": 5,
+   "children": []
+  },
+  {
+   "slug": "kitchen",
+   "name": "تجهیزات آشپزخانه",
+   "confirmed": false,
+   "sort": 6,
+   "children": []
+  },
+  {
+   "slug": "cooling",
+   "name": "سیستم‌های سرمایشی",
+   "confirmed": false,
+   "sort": 7,
+   "children": []
+  },
+  {
+   "slug": "tools",
+   "name": "ابزارآلات",
+   "confirmed": false,
+   "sort": 8,
+   "children": []
+  }
+ ],
+ "brands": [
+  "Shaden",
+  "Taha",
+  "Afrasa Pooya",
+  "Fesaf",
+  "Fest",
+  "Protection",
+  "Qaqnos",
+  "Clay Berg",
+  "Clear Water",
+  "Quaxel",
+  "Light Well",
+  "Lido",
+  "Midea",
+  "Tek",
+  "Mohajer",
+  "Hanis",
+  "Vida",
+  "Siosan",
+  "Younivers",
+  "Zarsham",
+  "Nik Gostar",
+  "Mac Tec",
+  "Almas Kavir",
+  "Yusan",
+  "Nanoshin",
+  "Nanospan",
+  "Rain Point",
+  "Polyca",
+  "Makita",
+  "TDS & EC",
+  "Aqua Joy",
+  "Espada",
+  "Stella",
+  "Otek",
+  "Imen Ab",
+  "Bazaargani Elmabi",
+  "Mekes",
+  "Papyrus",
+  "Parkside",
+  "Taisiz",
+  "Torki Tajneral",
+  "Shargh",
+  "Kasri",
+  "Dinar",
+  "Nahadane Sanat",
+  "Reps",
+  "Zarrin Point",
+  "Zalal",
+  "Niloofar",
+  "Water Singer",
+  "Karsil"
+ ],
+ "products": [
+  {
+   "slug": "mock-faucet-matte-chrome",
+   "name": "شیر روشویی کروم مات (نمونه)",
+   "category": "faucets",
+   "brand": "Zarsham",
+   "price": 2450000,
+   "oldPrice": 2900000,
+   "inStock": true,
+   "short": "نمونه نمایشی برای طراحی صفحه. مشخصات واقعی بعداً جایگزین می‌شود.",
+   "specs": [
+    [
+     "جنس",
+     "نمونه"
+    ],
+    [
+     "رنگ",
+     "کروم مات"
+    ]
+   ],
+   "variants": [
+    {
+     "name": "روشویی",
+     "price": 2450000,
+     "inStock": true
+    },
+    {
+     "name": "توالت",
+     "price": 1650000,
+     "inStock": true
+    },
+    {
+     "name": "حمام",
+     "price": 3100000,
+     "inStock": false
+    },
+    {
+     "name": "سینک آشپزخانه",
+     "price": 2850000,
+     "inStock": true
+    }
+   ]
+  },
+  {
+   "slug": "mock-faucet-black",
+   "name": "شیر سینک مشکی (نمونه)",
+   "category": "faucets",
+   "brand": "Shaden",
+   "price": 3200000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [
+    [
+     "رنگ",
+     "مشکی"
+    ]
+   ],
+   "variants": []
+  },
+  {
+   "slug": "mock-gas-heater",
+   "name": "بخاری گازی دیواری (نمونه)",
+   "category": "heating",
+   "brand": "Nik Gostar",
+   "price": 14800000,
+   "oldPrice": 16500000,
+   "inStock": true,
+   "short": "نمونه نمایشی برای بخش گرمایشی.",
+   "specs": [
+    [
+     "نوع",
+     "گازی"
+    ]
+   ],
+   "variants": []
+  },
+  {
+   "slug": "mock-gas-heater-2",
+   "name": "بخاری گازی فن‌دار (نمونه)",
+   "category": "heating",
+   "brand": "Mac Tec",
+   "price": 18900000,
+   "oldPrice": null,
+   "inStock": false,
+   "short": "نمونه نمایشی؛ وضعیت ناموجود.",
+   "specs": [
+    [
+     "نوع",
+     "گازی"
+    ]
+   ],
+   "variants": []
+  },
+  {
+   "slug": "drip-irrigation-equipment",
+   "name": "تجهیزات آبیاری قطره‌ای (نمونه)",
+   "category": "drip-irrigation",
+   "brand": "Rain Point",
+   "price": 560000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [
+    [
+     "شامل",
+     "شیر برقی، اتصالات، شلنگ"
+    ]
+   ],
+   "variants": [
+    {
+     "name": "شیر برقی تک‌خروجی",
+     "price": 560000,
+     "inStock": true
+    },
+    {
+     "name": "شیر برقی دوخروجی",
+     "price": 890000,
+     "inStock": true
+    }
+   ]
+  },
+  {
+   "slug": "mock-descaler",
+   "name": "مایع رسوب‌زدا (نمونه)",
+   "category": "cleaning",
+   "brand": "Almas Kavir",
+   "price": 185000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [
+    [
+     "حجم",
+     "نمونه"
+    ]
+   ],
+   "variants": []
+  },
+  {
+   "slug": "mock-degreaser",
+   "name": "چربی‌زدا (نمونه)",
+   "category": "cleaning",
+   "brand": "Nanoshin",
+   "price": 120000,
+   "oldPrice": 150000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-pipe-fitting",
+   "name": "اتصالات لوله (نمونه)",
+   "category": "pipes-fittings",
+   "brand": "Polyca",
+   "price": 95000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-washer",
+   "name": "کارواش خانگی (نمونه)",
+   "category": "tools",
+   "brand": "Makita",
+   "price": 9400000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-toilet",
+   "name": "توالت فرنگی (نمونه)",
+   "category": "sanitary",
+   "brand": "Lido",
+   "price": 7600000,
+   "oldPrice": 8200000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-hood",
+   "name": "هود آشپزخانه (نمونه)",
+   "category": "kitchen",
+   "brand": "Midea",
+   "price": 11200000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-cooler",
+   "name": "کولر آبی (نمونه)",
+   "category": "cooling",
+   "brand": "Tek",
+   "price": 12900000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-faucets-1",
+   "name": "شیر حمام (نمونه)",
+   "category": "faucets",
+   "brand": "Zarsham",
+   "price": 1160000,
+   "oldPrice": 1334000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-faucets-2",
+   "name": "شیر توالت (نمونه)",
+   "category": "faucets",
+   "brand": "Shaden",
+   "price": 1610000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-faucets-3",
+   "name": "شیر دوش (نمونه)",
+   "category": "faucets",
+   "brand": "Zarsham",
+   "price": 2060000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-faucets-4",
+   "name": "شیر پیسوار (نمونه)",
+   "category": "faucets",
+   "brand": "Shaden",
+   "price": 2510000,
+   "oldPrice": 2887000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-faucets-5",
+   "name": "شیر ظرفشویی (نمونه)",
+   "category": "faucets",
+   "brand": "Zarsham",
+   "price": 2960000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-faucets-6",
+   "name": "شیر اهرمی (نمونه)",
+   "category": "faucets",
+   "brand": "Taha",
+   "price": 3410000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-heating-1",
+   "name": "بخاری گازی (نمونه)",
+   "category": "heating",
+   "brand": "Nik Gostar",
+   "price": 1160000,
+   "oldPrice": 1334000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-heating-2",
+   "name": "آبگرمکن گازی (نمونه)",
+   "category": "heating",
+   "brand": "Mac Tec",
+   "price": 1610000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-heating-3",
+   "name": "پکیج دیواری (نمونه)",
+   "category": "heating",
+   "brand": "Nik Gostar",
+   "price": 2060000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-heating-4",
+   "name": "رادیاتور پنلی (نمونه)",
+   "category": "heating",
+   "brand": "Mac Tec",
+   "price": 2510000,
+   "oldPrice": 2887000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-heating-5",
+   "name": "هیتر گازی (نمونه)",
+   "category": "heating",
+   "brand": "Nik Gostar",
+   "price": 2960000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-heating-6",
+   "name": "شومینه گازی (نمونه)",
+   "category": "heating",
+   "brand": "Mac Tec",
+   "price": 3410000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-sanitary-1",
+   "name": "پانل دوش (نمونه)",
+   "category": "sanitary",
+   "brand": "Lido",
+   "price": 1290000,
+   "oldPrice": 1484000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-sanitary-2",
+   "name": "روشویی کابینتی (نمونه)",
+   "category": "sanitary",
+   "brand": "Lido",
+   "price": 1740000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-sanitary-3",
+   "name": "سرویس بهداشتی (نمونه)",
+   "category": "sanitary",
+   "brand": "Lido",
+   "price": 2190000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-sanitary-4",
+   "name": "علم دوش (نمونه)",
+   "category": "sanitary",
+   "brand": "Zarsham",
+   "price": 2640000,
+   "oldPrice": 3036000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-sanitary-5",
+   "name": "سیفون (نمونه)",
+   "category": "sanitary",
+   "brand": "Shaden",
+   "price": 3090000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-sanitary-6",
+   "name": "فلاش‌تانک (نمونه)",
+   "category": "sanitary",
+   "brand": "Lido",
+   "price": 3540000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-pipes-fittings-1",
+   "name": "زانو (نمونه)",
+   "category": "pipes-fittings",
+   "brand": "Polyca",
+   "price": 1420000,
+   "oldPrice": 1633000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-pipes-fittings-2",
+   "name": "سه‌راهی (نمونه)",
+   "category": "pipes-fittings",
+   "brand": "Polyca",
+   "price": 1870000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-pipes-fittings-3",
+   "name": "مانیسمان (نمونه)",
+   "category": "pipes-fittings",
+   "brand": "Polyca",
+   "price": 2320000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-pipes-fittings-4",
+   "name": "بست لوله (نمونه)",
+   "category": "pipes-fittings",
+   "brand": "Polyca",
+   "price": 2770000,
+   "oldPrice": 3185000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-pipes-fittings-5",
+   "name": "شیر فلکه (نمونه)",
+   "category": "pipes-fittings",
+   "brand": "Mohajer",
+   "price": 3220000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-pipes-fittings-6",
+   "name": "لوله پلی‌اتیلن (نمونه)",
+   "category": "pipes-fittings",
+   "brand": "Polyca",
+   "price": 3670000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-kitchen-1",
+   "name": "اجاق گاز (نمونه)",
+   "category": "kitchen",
+   "brand": "Clay Berg",
+   "price": 1160000,
+   "oldPrice": 1334000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-kitchen-2",
+   "name": "سینک استیل (نمونه)",
+   "category": "kitchen",
+   "brand": "Clay Berg",
+   "price": 1610000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-kitchen-3",
+   "name": "فر توکار (نمونه)",
+   "category": "kitchen",
+   "brand": "Midea",
+   "price": 2060000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-kitchen-4",
+   "name": "هود شومینه‌ای (نمونه)",
+   "category": "kitchen",
+   "brand": "Clay Berg",
+   "price": 2510000,
+   "oldPrice": 2887000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-kitchen-5",
+   "name": "ظرفشویی (نمونه)",
+   "category": "kitchen",
+   "brand": "Midea",
+   "price": 2960000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-kitchen-6",
+   "name": "سینک کاسه‌ای (نمونه)",
+   "category": "kitchen",
+   "brand": "Clay Berg",
+   "price": 3410000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-cooling-1",
+   "name": "کولر گازی (نمونه)",
+   "category": "cooling",
+   "brand": "Midea",
+   "price": 1160000,
+   "oldPrice": 1334000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-cooling-2",
+   "name": "کولر آبی (نمونه)",
+   "category": "cooling",
+   "brand": "Tek",
+   "price": 1610000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-cooling-3",
+   "name": "کولر پلیمری (نمونه)",
+   "category": "cooling",
+   "brand": "Tek",
+   "price": 2060000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-cooling-4",
+   "name": "فن سقفی (نمونه)",
+   "category": "cooling",
+   "brand": "Tek",
+   "price": 2510000,
+   "oldPrice": 2887000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-cooling-5",
+   "name": "اسپلیت (نمونه)",
+   "category": "cooling",
+   "brand": "Midea",
+   "price": 2960000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-cooling-6",
+   "name": "کولر پرتابل (نمونه)",
+   "category": "cooling",
+   "brand": "Tek",
+   "price": 3410000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-drip-irrigation-1",
+   "name": "شلنگ قطره‌ای (نمونه)",
+   "category": "drip-irrigation",
+   "brand": "Rain Point",
+   "price": 900000,
+   "oldPrice": 1035000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-drip-irrigation-2",
+   "name": "شیر برقی (نمونه)",
+   "category": "drip-irrigation",
+   "brand": "Rain Point",
+   "price": 1350000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-drip-irrigation-3",
+   "name": "اتصال سه‌راهی (نمونه)",
+   "category": "drip-irrigation",
+   "brand": "Rain Point",
+   "price": 1800000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-drip-irrigation-4",
+   "name": "فیلتر آبیاری (نمونه)",
+   "category": "drip-irrigation",
+   "brand": "Rain Point",
+   "price": 2250000,
+   "oldPrice": 2588000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-drip-irrigation-5",
+   "name": "تایمر آبیاری (نمونه)",
+   "category": "drip-irrigation",
+   "brand": "Rain Point",
+   "price": 2700000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-drip-irrigation-6",
+   "name": "رابط شلنگ (نمونه)",
+   "category": "drip-irrigation",
+   "brand": "Rain Point",
+   "price": 3150000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-cleaning-1",
+   "name": "جرم‌گیر (نمونه)",
+   "category": "cleaning",
+   "brand": "Almas Kavir",
+   "price": 1290000,
+   "oldPrice": 1484000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-cleaning-2",
+   "name": "پولیش (نمونه)",
+   "category": "cleaning",
+   "brand": "Yusan",
+   "price": 1740000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-cleaning-3",
+   "name": "شوینده (نمونه)",
+   "category": "cleaning",
+   "brand": "Nanoshin",
+   "price": 2190000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-cleaning-4",
+   "name": "لکه‌بر (نمونه)",
+   "category": "cleaning",
+   "brand": "Yusan",
+   "price": 2640000,
+   "oldPrice": 3036000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-cleaning-5",
+   "name": "ضدعفونی (نمونه)",
+   "category": "cleaning",
+   "brand": "Nanoshin",
+   "price": 3090000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-cleaning-6",
+   "name": "براق‌کننده (نمونه)",
+   "category": "cleaning",
+   "brand": "Almas Kavir",
+   "price": 3540000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-tools-1",
+   "name": "دریل شارژی (نمونه)",
+   "category": "tools",
+   "brand": "Makita",
+   "price": 900000,
+   "oldPrice": 1035000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-tools-2",
+   "name": "آچار (نمونه)",
+   "category": "tools",
+   "brand": "Parkside",
+   "price": 1350000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-tools-3",
+   "name": "پمپ آب (نمونه)",
+   "category": "tools",
+   "brand": "Makita",
+   "price": 1800000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-tools-4",
+   "name": "متر لیزری (نمونه)",
+   "category": "tools",
+   "brand": "Parkside",
+   "price": 2250000,
+   "oldPrice": 2588000,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-tools-5",
+   "name": "سنگ فرز (نمونه)",
+   "category": "tools",
+   "brand": "Makita",
+   "price": 2700000,
+   "oldPrice": null,
+   "inStock": true,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-tools-6",
+   "name": "جعبه ابزار (نمونه)",
+   "category": "tools",
+   "brand": "Parkside",
+   "price": 3150000,
+   "oldPrice": null,
+   "inStock": false,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  }
+ ],
+ "settings": {
+  "name": "آبان",
+  "tagline": "فروشگاه اینترنتی تجهیزات ساختمانی و تأسیساتی",
+  "founded": "۱۳۹۹",
+  "address": "یزد، بلوار دانشجو، ۲۰۰ متر مانده به میدان شهدای محراب، کوچه ۸",
+  "hours": "همه‌روزه از ساعت ۹ صبح تا ۱۰ شب",
+  "phone1": "09138564034",
+  "phone2": "09138599569",
+  "footerText": "",
+  "aboutText": "",
+  "logo": "",
+  "showMockNotice": true
+ },
+ "banners": [
+  {
+   "title": "برای آشپزخانه‌ای مدرن",
+   "text": "اجاق، هود، سینک و فر توکار",
+   "cta": "مشاهده محصولات",
+   "link": "/product-category/kitchen/",
+   "tone": "light",
+   "sort": 0
+  },
+  {
+   "title": "گرمایش و سرمایش مطمئن",
+   "text": "بخاری، پکیج، کولر و اسپلیت",
+   "cta": "مشاهده محصولات",
+   "link": "/product-category/cooling/",
+   "tone": "dark",
+   "sort": 1
+  },
+  {
+   "title": "شیرآلات با طراحی روز",
+   "text": "مدل‌های متنوع برای حمام و آشپزخانه",
+   "cta": "مشاهده شیرآلات",
+   "link": "/product-category/faucets/",
+   "tone": "brand",
+   "sort": 2
+  },
+  {
+   "title": "لوله و اتصالات یکپارچه",
+   "text": "همه‌چیز برای نصب و تأسیسات",
+   "cta": "مشاهده محصولات",
+   "link": "/product-category/pipes-fittings/",
+   "tone": "dark",
+   "sort": 3
+  }
+ ],
+ "slides": [
+  {
+   "image": "/slides/slide-1.svg",
+   "alt": "جشنواره ویژه آبان",
+   "title": "جشنواره ویژه آبان آغاز شد!",
+   "text": null,
+   "cta": "مشاهده جشنواره",
+   "link": "/shop/?sale=1",
+   "countdown": true,
+   "mock": true,
+   "sort": 0
+  },
+  {
+   "image": "/slides/slide-2.svg",
+   "alt": "تجهیزات آشپزخانه",
+   "title": "برای آشپزخانه‌ای مدرن",
+   "text": "اجاق، هود، سینک و فر توکار",
+   "cta": "مشاهده محصولات",
+   "link": "/product-category/kitchen/",
+   "countdown": false,
+   "mock": true,
+   "sort": 1
+  },
+  {
+   "image": "/slides/slide-3.svg",
+   "alt": "تجهیزات گرمایشی",
+   "title": "گرمایش مطمئن برای زمستان",
+   "text": "بخاری، آبگرمکن، پکیج و رادیاتور",
+   "cta": "مشاهده محصولات",
+   "link": "/product-category/heating/",
+   "countdown": false,
+   "mock": true,
+   "sort": 2
+  },
+  {
+   "image": "/slides/slide-4.svg",
+   "alt": "شیرآلات",
+   "title": "شیرآلات با طراحی روز",
+   "text": "مدل‌های متنوع برای حمام، روشویی و آشپزخانه",
+   "cta": "مشاهده شیرآلات",
+   "link": "/product-category/faucets/",
+   "countdown": false,
+   "mock": true,
+   "sort": 3
+  },
+  {
+   "image": "/slides/slide-5.svg",
+   "alt": "سیستم‌های سرمایشی",
+   "title": "خنکی تابستان از حالا",
+   "text": "کولر آبی، گازی و پلیمری",
+   "cta": "مشاهده سرمایشی",
+   "link": "/product-category/cooling/",
+   "countdown": false,
+   "mock": true,
+   "sort": 4
+  },
+  {
+   "image": "/slides/slide-6.svg",
+   "alt": "لوازم بهداشتی",
+   "title": "سرویس بهداشتی مدرن",
+   "text": "پانل دوش، روشویی و توالت",
+   "cta": "مشاهده محصولات",
+   "link": "/product-category/sanitary/",
+   "countdown": false,
+   "mock": true,
+   "sort": 5
+  },
+  {
+   "image": "/slides/slide-7.svg",
+   "alt": "ابزارآلات",
+   "title": "ابزار حرفه‌ای برای هر کار",
+   "text": "دریل، آچار، متر لیزری و ...",
+   "cta": "مشاهده ابزارآلات",
+   "link": "/product-category/tools/",
+   "countdown": false,
+   "mock": true,
+   "sort": 6
+  },
+  {
+   "image": "/slides/slide-8.svg",
+   "alt": "آبیاری قطره‌ای",
+   "title": "آبیاری هوشمند باغ و فضای سبز",
+   "text": "تجهیزات آبیاری قطره‌ای",
+   "cta": "مشاهده محصولات",
+   "link": "/product-category/drip-irrigation/",
+   "countdown": false,
+   "mock": true,
+   "sort": 7
+  }
+ ]
+}

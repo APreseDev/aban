@@ -1,0 +1,110 @@
+import { HttpError } from './http.js'
+import { tx } from './db.js'
+import { getSettings } from './settings.js'
+import { fire, notifyOrderPaid } from './notify.js'
+
+// منطق پرداخت مستقل از نوع ارائه‌دهنده (فیک یا واقعی). فقط از رابط ثابت providers/* استفاده می‌کند.
+//
+// چرخهٔ یک پرداخت:  pending → (verifying) → paid | failed
+//  ۱) startPayment: ردیف payments ساخته می‌شود، ارائه‌دهنده authority و آدرس پرداخت می‌دهد، کاربر به آنجا می‌رود.
+//  ۲) کاربر به /pay/return/ برمی‌گردد و verifyPayment صدا زده می‌شود. این تابع ایدمپوتنت است: چند بار (یا هم‌زمان)
+//     صدا زدنش فقط یک بار از ارائه‌دهنده می‌پرسد و وضعیت سفارش را فقط یک بار عوض می‌کند.
+// مبلغ همیشه از سفارشِ ذخیره‌شده در دیتابیس می‌آید، نه از کلاینت.
+
+const parse = (s) => { try { return JSON.parse(s || '{}') } catch { return {} } }
+const safeRedirect = (u) => (typeof u === 'string' && /^(\/(?!\/)|https:\/\/)\S+$/.test(u) ? u : null)
+
+const gateway = (providers, kind) => (kind === 'installment'
+  ? { p: providers.installment, create: (a) => providers.installment.createRequest(a), verify: (a) => providers.installment.verifyRequest(a) }
+  : { p: providers.payment, create: (a) => providers.payment.createPayment(a), verify: (a) => providers.payment.verifyPayment(a) })
+
+async function summary(db, providers, payment) {
+  const o = await db.prepare('SELECT id, code, total, status, payment_status FROM orders WHERE id = ?').get(payment.order_id)
+  const gw = gateway(providers, payment.kind)
+  const status = payment.status === 'paid' ? 'paid' : payment.status === 'failed' ? 'failed' : 'pending'
+  return {
+    status, kind: payment.kind, test: gw.p.test, amount: payment.amount, months: payment.installment_months ?? undefined,
+    refId: payment.ref_id || undefined, message: payment.message || undefined,
+    order: { id: o.id, code: o.code, total: o.total, status: o.status, paymentStatus: o.payment_status },
+  }
+}
+
+export async function startPayment({ db, config, providers }, order, { kind, months }) {
+  if (!['online', 'installment'].includes(kind)) throw new HttpError(400, 'روش پرداخت نامعتبر است.', { method: 'online یا installment' })
+  if (!['pending', 'confirmed'].includes(order.status)) throw new HttpError(409, 'سفارش در این وضعیت قابل پرداخت نیست.')
+  if (order.payment_status === 'paid') throw new HttpError(409, 'این سفارش قبلاً پرداخت شده است.')
+  const st = await getSettings(db)
+  if (kind === 'online' && !st.onlinePayment) throw new HttpError(400, 'پرداخت آنلاین فعال نیست.')
+  if (kind === 'installment' && !st.installmentPayment) throw new HttpError(400, 'پرداخت اقساطی فعال نیست.')
+  const gw = gateway(providers, kind)
+
+  let m = null
+  if (kind === 'installment') {
+    const wanted = months ?? order.installment_months
+    const info = await providers.installment.getPlans({ amount: order.total })
+    if (!info.eligible) throw new HttpError(400, 'مبلغ این سفارش برای پرداخت اقساطی مجاز نیست.')
+    const plan = info.plans.find((p) => p.months === wanted)
+    if (!plan) throw new HttpError(400, 'مدت اقساط را انتخاب کنید.', { months: 'مدت اقساط نامعتبر است.' })
+    m = plan.months
+  }
+
+  const callbackUrl = `${config.siteUrl}/pay/return/`
+  const paymentId = (await db.prepare('INSERT INTO payments (order_id, kind, provider, amount, installment_months) VALUES (?, ?, ?, ?, ?)').run(order.id, kind, gw.p.name, order.total, m)).lastInsertRowid
+  const payment = await db.prepare('SELECT * FROM payments WHERE id = ?').get(paymentId)
+  const fail = async (msg, e) => {
+    if (e) console.error(`[payment:${gw.p.name}] create`, e)
+    await db.prepare("UPDATE payments SET status = 'failed', message = ? WHERE id = ?").run(msg, paymentId)
+    throw new HttpError(502, 'ارتباط با درگاه برقرار نشد؛ دوباره تلاش کنید.')
+  }
+  let r
+  try { r = await gw.create({ payment, order, amount: order.total, months: m, callbackUrl, description: `سفارش ${order.code}` }) } catch (e) { return fail('خطا در ایجاد تراکنش', e) }
+  const redirectUrl = safeRedirect(r?.redirectUrl)
+  if (!r?.authority || !redirectUrl) return fail('پاسخ نامعتبر از ارائه‌دهنده')
+  await db.prepare('UPDATE payments SET authority = ?, provider_data = ? WHERE id = ?').run(String(r.authority), JSON.stringify(r.data || {}), paymentId)
+  // روش پرداخت سفارش همان چیزی می‌شود که کاربر الان انتخاب کرده (مثلاً از «نقدی» به «آنلاین» در پرداخت مجدد)
+  await db.prepare('UPDATE orders SET payment = ?, installment_months = ? WHERE id = ?').run(kind, m, order.id)
+  return { paymentId, authority: String(r.authority), redirectUrl, provider: gw.p.name, test: gw.p.test, kind }
+}
+
+export async function verifyPayment({ db, config, providers }, authority, query = {}) {
+  const row = await db.prepare('SELECT * FROM payments WHERE authority = ? ORDER BY id DESC LIMIT 1').get(authority)
+  if (!row) throw new HttpError(404, 'تراکنش پیدا نشد.')
+  if (row.status === 'paid' || row.status === 'failed') return summary(db, providers, row)
+  const gw = gateway(providers, row.kind)
+  if (gw.p.name !== row.provider) throw new HttpError(409, 'ارائه‌دهندهٔ پرداخت بعد از شروع تراکنش تغییر کرده است؛ با پشتیبانی تماس بگیرید.')
+
+  // «ادعای» بررسی: فقط یک درخواست برنده می‌شود (ادعای ماندهٔ بیش از ۱ دقیقه آزاد است)
+  const claimed = await db.prepare("UPDATE payments SET status = 'verifying', verifying_at = now() WHERE id = ? AND (status = 'pending' OR (status = 'verifying' AND verifying_at < now() - interval '1 minute')) RETURNING *").get(row.id)
+  if (!claimed) {
+    // درخواست دیگری در حال بررسی است (رفرش/دوبار کلیک): چند لحظه منتظر نتیجهٔ او می‌مانیم
+    let cur
+    for (let i = 0; i < 15; i++) {
+      cur = await db.prepare('SELECT * FROM payments WHERE id = ?').get(row.id)
+      if (cur.status !== 'verifying') break
+      await new Promise((r) => setTimeout(r, 200))
+    }
+    return summary(db, providers, cur)
+  }
+
+  let res
+  try { res = await gw.verify({ payment: claimed, query }) } catch (e) {
+    console.error(`[payment:${gw.p.name}] verify`, e)
+    await db.prepare("UPDATE payments SET status = 'pending', verifying_at = NULL WHERE id = ? AND status = 'verifying'").run(row.id)
+    throw new HttpError(502, 'بررسی پرداخت ممکن نشد؛ کمی بعد دوباره تلاش کنید.')
+  }
+  const ok = !!res?.ok
+  const data = JSON.stringify({ ...parse(claimed.provider_data), ...(res?.data || {}) })
+  let newlyPaid = false
+  await tx(db, async () => {
+    if (ok) {
+      await db.prepare("UPDATE payments SET status = 'paid', ref_id = ?, message = '', provider_data = ?, paid_at = now(), verifying_at = NULL WHERE id = ?").run(res.refId ? String(res.refId) : null, data, row.id)
+      newlyPaid = (await db.prepare("UPDATE orders SET payment_status = 'paid', payment_ref = ?, paid_at = now() WHERE id = ? AND payment_status <> 'paid'").run(res.refId ? String(res.refId) : null, row.order_id)).changes > 0
+    } else {
+      await db.prepare("UPDATE payments SET status = 'failed', message = ?, provider_data = ?, verifying_at = NULL WHERE id = ?").run(String(res?.message || 'پرداخت ناموفق بود.').slice(0, 300), data, row.id)
+      // سفارشی که قبلاً با تلاش دیگری پرداخت شده، «ناموفق» نمی‌شود
+      await db.prepare("UPDATE orders SET payment_status = 'failed' WHERE id = ? AND payment_status = 'pending'").run(row.order_id)
+    }
+  })
+  if (newlyPaid) fire(notifyOrderPaid({ db, config, providers }, await db.prepare('SELECT * FROM orders WHERE id = ?').get(row.order_id)))
+  return summary(db, providers, await db.prepare('SELECT * FROM payments WHERE id = ?').get(row.id))
+}
