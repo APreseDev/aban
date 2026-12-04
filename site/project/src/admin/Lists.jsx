@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react'
 import { api } from '../api/client.js'
 import { btn, fa, faDate, Table, Pill } from './kit.jsx'
 import { toCsv, download } from './csv.js'
+import { can, statusOptions, ROLE_NAMES } from './perms.js'
 
 export const statusFa = { pending: 'در انتظار تأیید', confirmed: 'تأیید شده', shipped: 'ارسال شده', delivered: 'تحویل شده', cancelled: 'لغو شده' }
 const tone = { pending: 'gold', confirmed: 'blue', shipped: 'blue', delivered: 'green', cancelled: 'red' }
@@ -37,7 +38,7 @@ function printInvoice(o) {
   w.document.close()
 }
 
-export function Orders({ token, toast, onChanged }) {
+export function Orders({ token, toast, onChanged, perms = [], staffRole = null }) {
   const [st, setSt] = useState('')
   const [q, setQ] = useState('')
   const [items, load] = useList(`/api/admin/orders?limit=1000${st ? `&status=${st}` : ''}`, token, toast)
@@ -70,13 +71,15 @@ export function Orders({ token, toast, onChanged }) {
           {shown.map((o) => (<Fragment key={o.id}>
             <tr>
               <td dir="ltr" className="text-start font-medium">{o.code}</td><td>{o.name}<div dir="ltr" className="text-start text-[11px] text-subtle">{o.phone}</div></td><td>{o.city}</td><td>{fa(o.total)}</td><td>{faDate(o.createdAt)}</td>
-              <td><select aria-label={`وضعیت سفارش ${o.code}`} value={o.status} onChange={(e) => change(o, e.target.value)} className="h-8 rounded-md border border-silver bg-white px-1.5 text-[12px]">{Object.entries(statusFa).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></td>
+              <td><select aria-label={`وضعیت سفارش ${o.code}`} value={o.status} onChange={(e) => change(o, e.target.value)} className="h-8 rounded-md border border-silver bg-white px-1.5 text-[12px]">{statusOptions(staffRole, o).map((k) => <option key={k} value={k}>{statusFa[k]}</option>)}</select></td>
               <td><button type="button" className={btn.ghost} aria-expanded={open === o.id} onClick={() => setOpen(open === o.id ? null : o.id)}>{open === o.id ? 'بستن' : 'مشاهده'}</button></td>
             </tr>
             {open === o.id && <tr className="bg-snow"><td colSpan={7}>
               <p className="mb-1 text-[12px]"><b>نشانی:</b> {[o.province, o.city, o.address].filter(Boolean).join('، ')}{o.postal && <> — <b>کد پستی:</b> <span dir="ltr">{o.postal}</span></>}{o.note && <> — <b>توضیح:</b> {o.note}</>}</p>
               <p className="mb-1 text-[12px]"><b>ارسال:</b> {shipFa[o.shipMethod]} — <b>پرداخت:</b> {payFa[o.payment]}{o.installmentMonths ? ` (${fa(o.installmentMonths)} ماهه)` : ''} — <b>جمع کالاها:</b> {fa(o.subtotal)}{o.discount > 0 && <> — <b>تخفیف:</b> {fa(o.discount)}{o.coupon && ` (${o.coupon})`}</>} — <b>هزینه ارسال:</b> {fa(o.shipping)}</p>
-              <p className="mb-1 flex flex-wrap items-center gap-2 text-[12px]"><b>وضعیت پرداخت:</b> <select aria-label={`وضعیت پرداخت ${o.code}`} value={o.paymentStatus || 'pending'} onChange={(e) => setPay(o, e.target.value)} className="h-8 rounded-md border border-silver bg-white px-1.5">{Object.entries(payStFa).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>{o.paymentRef && <span dir="ltr">{o.paymentRef}</span>}{(o.invoiceCompany || o.invoiceEcoCode) && <span>— <b>خریدار حقوقی:</b> {o.invoiceCompany} {o.invoiceEcoCode && <span dir="ltr">({o.invoiceEcoCode})</span>}</span>}</p>
+              <p className="mb-1 flex flex-wrap items-center gap-2 text-[12px]"><b>وضعیت پرداخت:</b> {can(perms, 'payment.record')
+                ? <select aria-label={`وضعیت پرداخت ${o.code}`} value={o.paymentStatus || 'pending'} onChange={(e) => setPay(o, e.target.value)} className="h-8 rounded-md border border-silver bg-white px-1.5">{Object.entries(payStFa).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+                : <span>{payStFa[o.paymentStatus] || payStFa.pending}</span>}{o.paymentRef && <span dir="ltr">{o.paymentRef}</span>}{(o.invoiceCompany || o.invoiceEcoCode) && <span>— <b>خریدار حقوقی:</b> {o.invoiceCompany} {o.invoiceEcoCode && <span dir="ltr">({o.invoiceEcoCode})</span>}</span>}</p>
               <ul className="text-[12px]">{o.items.map((i, k) => <li key={k}>{i.name} × {fa(i.qty)} — {fa(i.price)} تومان</li>)}</ul>
               <button type="button" className={`${btn.ghost} mt-2`} onClick={() => printInvoice(o)}>چاپ فاکتور</button>
             </td></tr>}
@@ -86,7 +89,7 @@ export function Orders({ token, toast, onChanged }) {
   )
 }
 
-export function Messages({ token, toast, onChanged }) {
+export function Messages({ token, toast, onChanged, perms = [] }) {
   const [items, load] = useList('/api/admin/messages', token, toast)
   const mark = async (m) => { try { await api(`/api/admin/messages/${m.id}`, { method: 'PATCH', token, body: { handled: !m.handled } }); await load(); onChanged?.() } catch (x) { toast(x.message, true) } }
   return (
@@ -96,13 +99,13 @@ export function Messages({ token, toast, onChanged }) {
           {items.map((m) => (<tr key={m.id}>
             <td>{m.name}<div dir="ltr" className="text-start text-[11px] text-subtle">{m.phone}</div></td><td className="max-w-[340px]">{m.message}</td><td>{faDate(m.created_at)}</td>
             <td><Pill tone={m.handled ? 'green' : 'gold'}>{m.handled ? 'رسیدگی شد' : 'جدید'}</Pill></td>
-            <td><button type="button" className={btn.ghost} onClick={() => mark(m)}>{m.handled ? 'بازگردانی' : 'رسیدگی شد'}</button></td></tr>))}
+            <td>{can(perms, 'message.handle') && <button type="button" className={btn.ghost} onClick={() => mark(m)}>{m.handled ? 'بازگردانی' : 'رسیدگی شد'}</button>}</td></tr>))}
         </Table>)}
     </section>
   )
 }
 
-export function Reviews({ token, toast, onChanged }) {
+export function Reviews({ token, toast, onChanged, perms = [] }) {
   const [items, load] = useList('/api/admin/reviews', token, toast)
   const approve = async (r) => { try { await api(`/api/admin/reviews/${r.id}`, { method: 'PATCH', token, body: { approved: !r.approved } }); await load(); onChanged?.() } catch (x) { toast(x.message, true) } }
   const del = async (r) => { if (!window.confirm('نظر حذف شود؟')) return; try { await api(`/api/admin/reviews/${r.id}`, { method: 'DELETE', token }); await load(); onChanged?.() } catch (x) { toast(x.message, true) } }
@@ -113,13 +116,13 @@ export function Reviews({ token, toast, onChanged }) {
           {items.map((r) => (<tr key={r.id}>
             <td className="max-w-[200px]">{r.product}</td><td>{r.user}</td><td aria-label={`${r.rating} از ۵`}>{'★'.repeat(r.rating)}<span className="text-silver">{'★'.repeat(5 - r.rating)}</span></td><td className="max-w-[300px]">{r.body}</td>
             <td><Pill tone={r.approved ? 'green' : 'gold'}>{r.approved ? 'تأیید شده' : 'در انتظار'}</Pill></td>
-            <td><div className="flex gap-1.5"><button type="button" className={btn.ghost} onClick={() => approve(r)}>{r.approved ? 'لغو تأیید' : 'تأیید'}</button><button type="button" className={btn.danger} onClick={() => del(r)}>حذف</button></div></td></tr>))}
+            <td><div className="flex gap-1.5">{can(perms, 'review.moderate') && <button type="button" className={btn.ghost} onClick={() => approve(r)}>{r.approved ? 'لغو تأیید' : 'تأیید'}</button>}{can(perms, 'review.moderate') && <button type="button" className={btn.danger} onClick={() => del(r)}>حذف</button>}</div></td></tr>))}
         </Table>)}
     </section>
   )
 }
 
-export function Users({ token, toast }) {
+export function Users({ token, toast, perms = [] }) {
   const [items] = useList('/api/admin/users', token, toast)
   const [pw, setPw] = useState(null)
   const reset = async (u) => {
@@ -131,8 +134,9 @@ export function Users({ token, toast }) {
       {pw && <div role="status" className="mb-3 rounded-md bg-gold/25 p-3 text-[13px]">رمز موقت <b>{pw.name}</b> (<span dir="ltr">{pw.phone}</span>): <code dir="ltr" className="rounded bg-white px-2 py-0.5 font-bold">{pw.password}</code> — فقط همین یک‌بار نمایش داده می‌شود؛ آن را به کاربر بدهید تا بعد از ورود تغییر دهد.</div>}
       {items === null ? <Loading /> : (
         <Table head={['نام', 'موبایل', 'نقش', 'سفارش‌ها', 'عضویت', 'عملیات']} empty={!items.length}>
-          {items.map((u) => (<tr key={u.id}><td>{u.name}</td><td dir="ltr" className="text-start">{u.phone}</td><td><Pill tone={u.role === 'admin' ? 'blue' : 'gray'}>{u.role === 'admin' ? 'مدیر' : 'مشتری'}</Pill></td><td>{fa(u.orders)}</td><td>{faDate(u.createdAt)}</td>
-            <td><button type="button" className={btn.ghost} onClick={() => reset(u)}>بازنشانی رمز</button></td></tr>))}
+          {items.map((u) => (<tr key={u.id}><td>{u.name}</td><td dir="ltr" className="text-start">{u.phone}</td><td>
+            {u.role ? <Pill tone={u.role === 'admin' ? 'blue' : 'gray'}>{u.role === 'admin' ? (u.staffRole ? `مدیر — ${ROLE_NAMES[u.staffRole] || u.staffRole}` : 'مدیر') : 'مشتری'}</Pill> : '—'}</td><td>{u.orders != null ? fa(u.orders) : '—'}</td><td>{u.createdAt ? faDate(u.createdAt) : '—'}</td>
+            <td>{can(perms, 'user.reset') && <button type="button" className={btn.ghost} onClick={() => reset(u)}>بازنشانی رمز</button>}</td></tr>))}
         </Table>)}
     </section>
   )

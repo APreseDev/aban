@@ -3,6 +3,7 @@ import { v } from '../validate.js'
 import { tx } from '../db.js'
 import { getSettings } from '../settings.js'
 import { notify, fire } from '../notify.js'
+import { can, maskPhone } from '../permissions.js'
 
 // مرجوعی آنلاین: فقط برای سفارش «تحویل‌شده» و در مهلت returnDays (تنظیمات). مشتری با ورود یا «کد سفارش + موبایل» شناسایی می‌شود.
 // مجموع تعداد مرجوعیِ هر قلم هیچ‌وقت از تعداد خریدشده بیشتر نمی‌شود (درخواست‌های ردشده حساب نمی‌شوند).
@@ -90,10 +91,15 @@ export function registerReturns(r, { db, config, providers, needUser, needAdmin 
   })
 
   /* ---------- مدیر ---------- */
-  r.get('/api/admin/returns', needAdmin, async ({ query }) => {
-    const st = STATUSES.includes(query.status) ? query.status : null
+  // نام/تلفن مشتری فقط برای دارندگان «pii.customer» کامل برمی‌گردد؛ بقیه تلفنِ ماسک‌شده می‌بینند.
+  r.get('/api/admin/returns', needAdmin, async (ctx) => {
+    const st = STATUSES.includes(ctx.query.status) ? ctx.query.status : null
     const rows = await db.prepare(`${SEL} ${st ? 'WHERE r.status = ?' : ''} ORDER BY r.id DESC LIMIT 300`).all(...(st ? [st] : []))
-    return Promise.all(rows.map(async (x) => ({ ...(await out(x)), customer: (await db.prepare('SELECT name, phone FROM orders WHERE id = ?').get(x.order_id)) })))
+    const full = can(ctx.user, 'pii.customer')
+    return Promise.all(rows.map(async (x) => {
+      const c = await db.prepare('SELECT name, phone FROM orders WHERE id = ?').get(x.order_id)
+      return { ...(await out(x)), customer: { name: c.name, phone: full ? c.phone : maskPhone(c.phone) } }
+    }))
   })
   r.patch('/api/admin/returns/:id', needAdmin, async (ctx) => {
     const id = v.int(ctx.params.id, 'id', { min: 1 })

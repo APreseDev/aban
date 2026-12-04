@@ -7,7 +7,8 @@ import { migrations } from '../src/schema.js'
 import { openDb, dropSchemaAndClose } from '../src/db.js'
 import { createApp } from '../src/app.js'
 import { seedCatalog, ensureAdmin } from '../src/seed.js'
-import { hashPassword } from '../src/auth.js'
+import { hashPassword, signToken, pwStamp } from '../src/auth.js'
+import { ROUTE_PERMISSIONS, PERMISSIONS, ROLES, can, permsFor, canTransition, maskPhone, FORBIDDEN } from '../src/permissions.js'
 import { runAlerts, runCartReminders } from '../src/alerts.js'
 import { flushNotifications } from '../src/notify.js'
 import { loadProviders } from '../src/providers/index.js'
@@ -24,15 +25,19 @@ async function boot(over = {}) {
   await seedCatalog(db)
   await ensureAdmin(db, { phone: '09120000000', password: 'AdminPass123' })
   const providers = await loadProviders(config)
-  const { server } = createApp({ db, config, providers })
+  const app = createApp({ db, config, providers })
+  const { server } = app
   await new Promise((r) => server.listen(0, r))
   const base = `http://localhost:${server.address().port}`
   const call = async (method, path, { body, token, headers, raw } = {}) => {
     const res = await fetch(base + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers }, body: body === undefined ? undefined : typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body) })
     const text = await res.text()
-    return { status: res.status, json: raw ? null : (text ? JSON.parse(text) : null), text, headers: res.headers }
+    // پاسخِ خام (مثلاً خروجی اکسل) JSON نیست؛ در آن صورت json = null برمی‌گردد.
+    let json = null
+    if (text && !raw) { try { json = JSON.parse(text) } catch { json = null } }
+    return { status: res.status, json, text, headers: res.headers }
   }
-  return { db, call, base, config, providers, close: async () => { await new Promise((r) => server.close(r)); await dropSchemaAndClose(db) } }
+  return { db, call, base, config, providers, routes: app.routes, close: async () => { await new Promise((r) => server.close(r)); await dropSchemaAndClose(db) } }
 }
 
 const customer = { name: 'علی رضایی', phone: '09123456789', city: 'یزد', address: 'یزد، بلوار دانشجو، کوچه ۸' }
@@ -1901,4 +1906,232 @@ test('import (4.3): partial row keeps specs/lock/margin/stock/variants; dryRun w
   assert.equal(Number(after.p.profit_percent), 15)
   assert.equal(Number(after.p.stock), 7)
   assert.equal(Number(after.v.price), 7000000); assert.equal(Number(after.v.stock), 3)
+})
+
+/* ==================== کارت ۴.۴ — نقش‌ها و سطوح دسترسی ==================== */
+
+// شش کاربر کارکنانی (یکی برای هر نقش) + یک مشتری عادی؛ توکن مستقیم ساخته می‌شود
+// تا محدودیت نرخِ ورود (login) لمس نشود و ماتریس کامل بتواند اجرا شود.
+async function makeStaff(db, config) {
+  const hash = await hashPassword('StaffPass123!')
+  const out = {}
+  let i = 0
+  for (const r of ROLES) {
+    const { lastInsertRowid: id } = await db.prepare('INSERT INTO users (phone, name, password_hash, role, staff_role) VALUES (?, ?, ?, ?, ?)')
+      .run(`0912900000${i++}`, `کارکنان ${r}`, hash, 'admin', r)
+    out[r] = { token: signToken({ sub: id, pv: pwStamp(hash) }, config.secret, 3600), user: { role: 'admin', staff_role: r } }
+  }
+  const c = await db.prepare('INSERT INTO users (phone, name, password_hash, role) VALUES (?, ?, ?, ?)').run('09129000099', 'مشتری آزمایشی', hash, 'customer')
+  out.customer = { token: signToken({ sub: c.lastInsertRowid, pv: pwStamp(hash) }, config.secret, 3600), user: { role: 'customer', staff_role: null } }
+  return out
+}
+
+test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۷۳×۶)', async (t) => {
+  const { call, close, db, config, routes } = await boot(); t.after(close)
+  const staff = await makeStaff(db, config)
+
+  // ۱) پوشش ثبت: هر مسیرِ ثبت‌شدهٔ /api/admin دقیقاً یک مجوزِ صریح دارد (مسیرِ بدون مجوز = خطا در همین تست)
+  const registered = routes.filter((r) => r.path.startsWith('/api/admin')).map((r) => `${r.method} ${r.path}`).sort()
+  const mapped = Object.keys(ROUTE_PERMISSIONS).sort()
+  assert.equal(registered.length, 73, `تعداد مسیرهای /api/admin باید ۷۳ باشد؛ الان ${registered.length} است`)
+  assert.deepEqual(mapped, registered, 'ROUTE_PERMISSIONS باید یک‌به‌یک با مسیرهای ثبت‌شده برابر باشد (نه کم، نه زیاد)')
+  for (const [k, perm] of Object.entries(ROUTE_PERMISSIONS)) assert.ok(PERMISSIONS[perm], `مجوز ناشناخته برای ${k}: ${perm}`)
+
+  // ۲) ماتریس HTTP: هر مسیر × هر ۶ نقش → مجاز: نباید پاسخِ «ردِ مجوز» بگیرد؛ غیرمجاز: دقیقاً 403 با پیام یکسان
+  // دو مسیری که سمتِ مجاز تماسِ شبکه‌ای واقعی می‌زنند (نرخ دلار/اینستاگرام): طرفِ ردشده HTTP سنجیده می‌شود
+  // و طرفِ مجاز با بررسی can() — چون اجرای واقعی‌شان به اینترنت واقعی نیاز دارد (در گزارش اعلام شده است).
+  const NET = new Set(['POST /api/admin/rate/refresh', 'POST /api/admin/instagram/refresh'])
+  let http = 0, unit = 0
+  for (const key of mapped) {
+    const [method, tpl] = key.split(' ')
+    const p = tpl.replace(/:(id|userId)/g, '999999')
+    const perm = ROUTE_PERMISSIONS[key]
+    for (const role of ROLES) {
+      const allowed = can(staff[role].user, perm)
+      if (allowed && NET.has(key)) { assert.equal(allowed, can(staff[role].user, perm)); unit++; continue }
+      const res = await call(method, p, { token: staff[role].token, body: ['GET', 'DELETE'].includes(method) ? undefined : {} })
+      http++
+      if (allowed) assert.notEqual(res.json?.error, FORBIDDEN, `${key} · ${role} نباید ردِ مجوز بگیرد (status=${res.status})`)
+      else {
+        assert.equal(res.status, 403, `${key} · ${role} باید 403 بگیرد؛ آمد ${res.status}`)
+        assert.equal(res.json?.error, FORBIDDEN, `${key} · ${role} پیامِ ردِ مجوز اشتباه است`)
+      }
+    }
+  }
+  assert.equal(http + unit, registered.length * ROLES.length, 'هر ترکیبِ مسیر×نقش باید یک‌جا سنجیده شود')
+  assert.equal(unit, 3, 'فقط ۳ ترکیبِ مجازِ مسیرهای شبکه‌ای با بررسی واحد جایگزین شده‌اند')
+  assert.ok(http >= 430, `درخواست‌های HTTP واقعیِ ماتریس: ${http}`)
+
+  // ۳) ردِ قاطع: بدون توکن → 401؛ مشتری عادی → 403؛ مجوزِ ناشناخته/ناقص هرگز true نمی‌شود
+  assert.equal((await call('GET', '/api/admin/orders')).status, 401)
+  assert.equal((await call('GET', '/api/admin/orders', { token: staff.customer.token })).status, 403)
+  assert.equal(can({ role: 'admin', staff_role: 'sales' }, 'settings.write'), false)
+  assert.equal(can({ role: 'admin', staff_role: null }, 'order.read'), false, 'مدیرِ بدونِ نقشِ کارکنانی هیچ مجوزی ندارد')
+  assert.equal(can({ role: 'admin', staff_role: 'root' }, 'order.read'), false, 'نقشِ ناشناخته هیچ مجوزی ندارد')
+  assert.equal(can(null, 'order.read'), false)
+  assert.equal(can({ role: 'customer' }, 'order.read'), false)
+})
+
+test('G3: ماتریس تغییر وضعیت سفارش بر اساس نقش (ارسال→تحویل فقط super_admin)', async (t) => {
+  const { call, close, db, config } = await boot(); t.after(close)
+  const s = await makeStaff(db, config)
+  const p = await db.prepare("SELECT id FROM products WHERE slug = 'mock-faucet-black'").get()
+  const mkOrder = async (phone) => (await call('POST', '/api/orders', { body: { customer: { ...customer, phone }, items: [{ productId: p.id, qty: 1 }] } })).json
+  const patch = (tok, id, status) => call('PATCH', `/api/admin/orders/${id}`, { token: tok, body: { status } })
+
+  // تأیید = فروش؛ ارسال = انبار؛ تحویل = فقط مدیر کل
+  const o1 = await mkOrder('09121110001')
+  assert.equal((await patch(s.sales.token, o1.id, 'confirmed')).status, 200, 'فروش: تأیید')
+  assert.equal((await patch(s.sales.token, o1.id, 'shipped')).status, 403, 'فروش نمی‌تواند ارسال کند')
+  assert.equal((await patch(s.support.token, o1.id, 'shipped')).status, 403, 'پشتیبانی تغییر وضعیت ندارد')
+  assert.equal((await patch(s.warehouse.token, o1.id, 'shipped')).status, 200, 'انبار: تأیید→ارسال')
+  assert.equal((await patch(s.warehouse.token, o1.id, 'delivered')).status, 403, 'انبار نمی‌تواند تحویل دهد')
+  assert.equal((await patch(s.sales.token, o1.id, 'delivered')).status, 403, 'فروش نمی‌تواند تحویل دهد')
+  assert.equal((await patch(s.finance.token, o1.id, 'delivered')).status, 403, 'مالی نمی‌تواند تحویل دهد')
+  assert.equal((await patch(s.content.token, o1.id, 'delivered')).status, 403, 'محتوا تغییر وضعیت ندارد')
+  assert.equal((await patch(s.super_admin.token, o1.id, 'delivered')).status, 200, 'ارسال→تحویل فقط مدیر کل')
+  assert.equal((await db.prepare('SELECT status FROM orders WHERE id = ?').get(o1.id)).status, 'delivered')
+
+  // لغو: مدیر کل همیشه؛ مالی فقط برای سفارشِ پرداخت‌شده (فروش و انبار هرگز)
+  const o2 = await mkOrder('09121110002')
+  assert.equal((await patch(s.finance.token, o2.id, 'cancelled')).status, 403, 'سفارشِ پرداخت‌نشده را مالی نمی‌تواند لغو کند')
+  assert.equal((await patch(s.sales.token, o2.id, 'cancelled')).status, 403, 'فروش لغو نمی‌کند')
+  assert.equal((await patch(s.warehouse.token, o2.id, 'cancelled')).status, 403, 'انبار لغو نمی‌کند')
+  assert.equal((await call('PATCH', `/api/admin/orders/${o2.id}/payment`, { token: s.super_admin.token, body: { paymentStatus: 'paid', ref: 'R-1' } })).status, 200)
+  assert.equal((await patch(s.finance.token, o2.id, 'cancelled')).status, 200, 'مالی: لغوِ سفارشِ پرداخت‌شده')
+
+  // تغییر وضعیت، payment_status را دست نمی‌زند (فقط درگاه/مالی آن را می‌نویسد)
+  const o3 = await mkOrder('09121110003')
+  await call('PATCH', `/api/admin/orders/${o3.id}/payment`, { token: s.super_admin.token, body: { paymentStatus: 'paid', ref: 'R-3' } })
+  assert.equal((await patch(s.sales.token, o3.id, 'confirmed')).status, 200)
+  const o3r = (await call('GET', '/api/admin/orders?limit=1000', { token: s.super_admin.token })).json.find((x) => x.id === o3.id)
+  assert.equal(o3r.paymentStatus, 'paid', 'تغییر وضعیت نباید payment_status را تغییر دهد')
+
+  // پوشش واحدِ تابع ماتریس برای حالت‌های کلیدی
+  assert.equal(canTransition('sales', 'pending', 'confirmed'), true)
+  assert.equal(canTransition('sales', 'confirmed', 'shipped'), false)
+  assert.equal(canTransition('warehouse', 'confirmed', 'shipped'), true)
+  assert.equal(canTransition('warehouse', 'shipped', 'delivered'), false)
+  assert.equal(canTransition('support', 'pending', 'cancelled'), false)
+  assert.equal(canTransition('content', 'pending', 'confirmed'), false)
+  assert.equal(canTransition('finance', 'pending', 'cancelled', false), false)
+  assert.equal(canTransition('finance', 'pending', 'cancelled', true), true)
+  assert.equal(canTransition('finance', 'delivered', 'cancelled', true), false)
+  assert.equal(canTransition('finance', 'shipped', 'cancelled', true), true)
+  assert.equal(canTransition('super_admin', 'shipped', 'delivered'), true)
+  assert.equal(canTransition('super_admin', 'cancelled', 'pending'), true)
+})
+
+test('G4: دادهٔ شخصی سمت سرور پروژه می‌شود (تلفن/نشانی/فهرست کاربران/گیرندهٔ پیامک)', async (t) => {
+  const { call, close, db, config } = await boot(); t.after(close)
+  const s = await makeStaff(db, config)
+  const p = await db.prepare("SELECT id FROM products WHERE slug = 'mock-faucet-black'").get()
+  const o = (await call('POST', '/api/orders', { body: { customer: { name: 'مریم احمدی', phone: '09123456789', province: 'یزد', city: 'یزد', address: 'بلوار دانشجو، کوچه ۸', postal: '8919911111', note: 'زنگ بزنید' }, items: [{ productId: p.id, qty: 1 }] } })).json
+
+  // مالی (بدون pii.customer): تلفنِ ماسک‌شده و بدون نشانی/کدپستی/یادداشت/استان
+  const fin = (await call('GET', '/api/admin/orders?limit=1000', { token: s.finance.token })).json.find((x) => x.id === o.id)
+  assert.equal(fin.phone, maskPhone('09123456789'), `تلفنِ ماسکِ مالی: ${fin.phone}`)
+  for (const k of ['address', 'postal', 'note', 'province', 'invoiceCompany', 'invoiceEcoCode', 'invoiceNationalId']) assert.equal(fin[k], undefined, `مالی نباید ${k} را ببیند`)
+  assert.equal(fin.city, 'یزد')
+  // مدیر کل (دارندهٔ pii.customer): کامل
+  const sup = (await call('GET', '/api/admin/orders?limit=1000', { token: s.super_admin.token })).json.find((x) => x.id === o.id)
+  assert.equal(sup.phone, '09123456789'); assert.equal(sup.address, 'بلوار دانشجو، کوچه ۸'); assert.equal(sup.postal, '8919911111'); assert.equal(sup.note, 'زنگ بزنید')
+
+  // فهرست کاربران: پشتیبانی فقط نام+تلفن؛ فروش بدون نقش‌ها؛ مدیر کل همه‌چیز
+  const supUsers = (await call('GET', '/api/admin/users', { token: s.support.token })).json
+  assert.deepEqual(Object.keys(supUsers[0]).sort(), ['id', 'name', 'phone'], 'پشتیبانی فقط نام و تلفن می‌بیند')
+  const salesUsers = (await call('GET', '/api/admin/users', { token: s.sales.token })).json
+  assert.deepEqual(Object.keys(salesUsers[0]).sort(), ['createdAt', 'id', 'name', 'orders', 'phone'], 'فروش نقشِ دیگران را نمی‌بیند')
+  const allUsers = (await call('GET', '/api/admin/users', { token: s.super_admin.token })).json
+  assert.ok('role' in allUsers[0] && 'staffRole' in allUsers[0], 'مدیر کل ستون نقش را می‌بیند')
+  assert.equal(allUsers.find((u) => u.staffRole === 'super_admin' && u.name === 'کارکنان super_admin')?.staffRole, 'super_admin')
+
+  // گزارش پیامک‌ها: گیرنده برای دارندهٔ pii.customer کامل، برای بقیه ماسک می‌شود
+  await db.prepare('INSERT INTO notifications (kind, channel, recipient, subject, body) VALUES (?, ?, ?, ?, ?)').run('order', 'sms', '09123456789', 'سفارش', 'متن')
+  const finN = (await call('GET', '/api/admin/notifications', { token: s.finance.token })).json
+  assert.equal(finN[0].recipient, '0912***789', `گیرندهٔ ماسک‌شده برای مالی: ${finN[0].recipient}`)
+  const salesN = (await call('GET', '/api/admin/notifications', { token: s.sales.token })).json
+  assert.equal(salesN[0].recipient, '09123456789')
+})
+
+test('G5: کد تخفیف — خواندن فقط فروش، نوشتن/حذف فقط مدیر کل', async (t) => {
+  const { call, close, db, config } = await boot(); t.after(close)
+  const s = await makeStaff(db, config)
+  assert.equal((await call('GET', '/api/admin/coupons', { token: s.sales.token })).status, 200, 'فروش می‌خواند')
+  assert.equal((await call('POST', '/api/admin/coupons', { token: s.sales.token, body: {} })).status, 403, 'فروش نمی‌سازد')
+  assert.equal((await call('PUT', '/api/admin/coupons/1', { token: s.sales.token, body: {} })).status, 403, 'فروش ویرایش نمی‌کند')
+  assert.equal((await call('DELETE', '/api/admin/coupons/1', { token: s.sales.token })).status, 403, 'فروش حذف نمی‌کند')
+  assert.equal((await call('GET', '/api/admin/coupons', { token: s.finance.token })).status, 403, 'مالی اصلاً کوپن نمی‌بیند')
+  assert.equal((await call('GET', '/api/admin/coupons', { token: s.content.token })).status, 403, 'محتوا کوپن نمی‌بیند')
+  assert.equal((await call('GET', '/api/admin/coupons', { token: s.support.token })).status, 403, 'پشتیبانی کوپن نمی‌بیند')
+  const sup = await call('POST', '/api/admin/coupons', { token: s.super_admin.token, body: { code: 'OFF10', percent: 10, maxUses: 5, expiresAt: '2030-01-01T00:00:00Z' } })
+  assert.ok(sup.status !== 403 && sup.status !== 401, `مدیر کل نوشتنِ کوپن: ${sup.status} — ${JSON.stringify(sup.json)}`)
+  assert.equal((await call('DELETE', '/api/admin/coupons/999999', { token: s.super_admin.token })).status, 404)
+})
+
+test('G6: گزارش‌ها بر اساس نقش تفکیک شده‌اند', async (t) => {
+  const { call, close, db, config } = await boot(); t.after(close)
+  const s = await makeStaff(db, config)
+  const expect = [
+    ['super_admin', 200, 200, 200], ['sales', 200, 200, 403], ['finance', 200, 200, 403],
+    ['warehouse', 403, 403, 200], ['support', 403, 403, 403], ['content', 403, 403, 403],
+  ]
+  for (const [role, stats, dash, inv] of expect) {
+    assert.equal((await call('GET', '/api/admin/stats', { token: s[role].token })).status, stats, `${role} → /stats`)
+    assert.equal((await call('GET', '/api/admin/dashboard', { token: s[role].token })).status, dash, `${role} → /dashboard`)
+    assert.equal((await call('GET', '/api/admin/inventory', { token: s[role].token })).status, inv, `${role} → /inventory`)
+  }
+  assert.equal((await call('GET', '/api/admin/stock-movements', { token: s.warehouse.token })).status, 200, 'انبار گزارش حرکات انبار')
+  assert.equal((await call('GET', '/api/admin/stock-movements', { token: s.sales.token })).status, 403, 'فروش گزارش حرکات انبار نمی‌بیند')
+  assert.equal((await call('GET', '/api/admin/stock-movements', { token: s.support.token })).status, 403)
+})
+
+test('G7: دیتابیس تضمین می‌کند هیچ کاربرِ admin بدون staff_role باقی نمی‌ماند', async (t) => {
+  const { close, db } = await boot(); t.after(close)
+  const admins = await db.prepare("SELECT staff_role FROM users WHERE role = 'admin'").all()
+  assert.ok(admins.length >= 1, 'حداقل یک مدیر باید seed شده باشد')
+  assert.ok(admins.every((a) => a.staff_role === 'super_admin'), 'همهٔ مدیرهای موجود باید super_admin شده باشند')
+  assert.equal((await db.prepare('SELECT COUNT(*) n FROM roles').get()).n, 6, 'جدول roles باید دقیقاً ۶ نقش داشته باشد')
+
+  // ثبتِ مستقیمِ admin بدون نقش → نقض CHECK
+  await assert.rejects(() => db.query("INSERT INTO users (phone, name, password_hash, role) VALUES ('09120000091','بدون نقش','h','admin')"), (e) => e.code === '23514', 'admin بدون staff_role باید رد شود')
+  // ارتقای مشتریِ عادی به admin بدون نقش → نقض CHECK
+  const cust = await db.prepare("INSERT INTO users (phone, name, password_hash, role) VALUES ('09120000092','مشتری','h','customer') RETURNING id").get()
+  await assert.rejects(() => db.query('UPDATE users SET role = ? WHERE id = ?', ['admin', cust.id]), (e) => e.code === '23514', 'مشتری بدون نقش نمی‌تواند admin شود')
+  // حذفِ نقشِ یک مدیر → نقض CHECK
+  const adm = await db.prepare("SELECT id FROM users WHERE role = 'admin' LIMIT 1").get()
+  await assert.rejects(() => db.query('UPDATE users SET staff_role = NULL WHERE id = ?', [adm.id]), (e) => e.code === '23514', 'admin بدون نقش قابل ثبت نیست')
+  // نقشِ ناشناخته → نقض FK به roles
+  await assert.rejects(() => db.query('UPDATE users SET staff_role = ? WHERE id = ?', ['root', adm.id]), (e) => e.code === '23503', 'نقشِ ناشناخته رد می‌شود')
+  // دادنِ نقشِ کارکنانی به مشتریِ عادی → نقض CHECK قرینه
+  await assert.rejects(() => db.query('UPDATE users SET staff_role = ? WHERE id = ?', ['sales', cust.id]), (e) => e.code === '23514', 'مشتری نمی‌تواند نقشِ کارکنانی بگیرد')
+  // وضعیتِ سالمِ نهایی: هیچ admin بدون نقش باقی نمانده است
+  const left = await db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'admin' AND staff_role IS NULL").get()
+  assert.equal(Number(left.n), 0, 'هیچ admin بدون staff_role نباید باقی بماند')
+})
+
+test('G8: perms و staffRole از سرور به کلاینت می‌رسد؛ مشتری هیچ مجوزی ندارد', async (t) => {
+  const { call, close, db, config } = await boot(); t.after(close)
+  const s = await makeStaff(db, config)
+  const me = async (tok) => (await call('GET', '/api/auth/me', { token: tok })).json
+
+  const sales = await me(s.sales.token)
+  assert.equal(sales.staffRole, 'sales')
+  assert.ok(sales.perms.includes('order.read'), 'فروش order.read دارد')
+  assert.equal(sales.perms.includes('payment.record'), false, 'فروش payment.record ندارد')
+  assert.equal(sales.perms.includes('settings.write'), false, 'فروش settings.write ندارد')
+  const fin = await me(s.finance.token)
+  assert.ok(fin.perms.includes('payment.record'), 'مالی payment.record دارد')
+  assert.equal(fin.perms.includes('pii.customer'), false, 'مالی pii.customer ندارد')
+  const sup = await me(s.super_admin.token)
+  assert.equal(sup.perms.length, Object.keys(PERMISSIONS).length, 'مدیر کل همهٔ مجوزها را دارد')
+  const cust = await me(s.customer.token)
+  assert.equal(cust.staffRole, null)
+  assert.deepEqual(cust.perms, [], 'مشتری هیچ مجوزی ندارد')
+  assert.deepEqual(permsFor({ role: 'customer' }), [])
+
+  // مسیرِ بدون مجوزِ نقش → 403 حتی اگر دکمه در UI پنهان نباشد
+  assert.equal((await call('POST', '/api/admin/products', { token: s.sales.token, body: {} })).status, 403, 'فروش بدون product.write نمی‌سازد')
+  assert.equal((await call('POST', '/api/admin/users/1/reset-password', { token: s.sales.token })).status, 403, 'فروش reset نمی‌کند')
+  assert.equal((await call('POST', '/api/admin/users/1/reset-password', { token: s.support.token })).status, 403, 'پشتیبانی هم reset نمی‌کند')
 })

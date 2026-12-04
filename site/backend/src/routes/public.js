@@ -1,4 +1,5 @@
 import { HttpError, limiter } from '../http.js'
+import { permsFor } from '../permissions.js'
 import { v, normDigits } from '../validate.js'
 import { PRODUCT_SELECT, variantsFor, serializeProduct, serializeOrder, serializeSlide, serializeBanner } from '../serialize.js'
 import { tx, isUnique } from '../db.js'
@@ -75,7 +76,7 @@ export function registerPublic(r, { db, config, needUser, providers }) {
   })
 
   /* ---------- حساب کاربری ---------- */
-  const publicUser = (u) => ({ id: u.id, name: u.name, phone: u.phone, role: u.role, phoneVerified: !!u.phone_verified_at, segment: u.segment || 'retail', partnerStatus: u.partner_status || 'none' })
+  const publicUser = (u) => ({ id: u.id, name: u.name, phone: u.phone, role: u.role, staffRole: u.staff_role ?? null, perms: permsFor(u), phoneVerified: !!u.phone_verified_at, segment: u.segment || 'retail', partnerStatus: u.partner_status || 'none' })
   const session = (u) => ({ token: signToken({ sub: u.id, role: u.role, pv: pwStamp(u.password_hash) }, config.secret, config.tokenTtlSec), user: publicUser(u) })
 
   r.post('/api/auth/register', authLimit, async (ctx) => {

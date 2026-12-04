@@ -13,6 +13,7 @@ import { Orders, Messages, Reviews, Users } from './Lists.jsx'
 import { Questions, Returns, Files, Notifications } from './Support.jsx'
 import { Partners, Rfqs, Warranties, Services } from './B2b.jsx'
 import { slideCfg, bannerCfg, categoryCfg, brandCfg, couponCfg } from './configs.jsx'
+import { can, NAV_PERM, ROLE_NAMES } from './perms.js'
 
 const nav = [
   ['', 'داشبورد'], ['products', 'محصولات'], ['inventory', 'موجودی'], ['categories', 'دسته‌بندی‌ها'], ['brands', 'برندها'], ['slides', 'اسلایدر'], ['banners', 'بنرها'],
@@ -61,8 +62,15 @@ export default function AdminApp() {
   if (!token || !user || user.role !== 'admin') return <Login />
 
   const section = path.replace(/^\/admin\/?/, '').split('/')[0]
-  const props = { token, toast: show, onChanged: bump }
-  const page = {
+  // کارت ۴.۴ — مجوزها از سرور می‌آیند (user.perms)؛ منو و صفحه فقط بر اساس همان فهرست نمایش داده می‌شوند.
+  // اعمال واقعی همیشه سمت سرور است: درخواستِ بدون مجوز همان‌جا 403 می‌گیرد.
+  const perms = user.perms || []
+  const staffRole = user.staffRole || null
+  const allowed = can(perms, NAV_PERM[section] ?? '')
+  const props = { token, toast: show, onChanged: bump, perms, staffRole }
+  const page = !allowed ? (
+    <p className="rounded-md bg-gold/20 p-4 text-[13px]">شما مجوز این بخش را ندارید. در صورت نیاز، با مدیر کل تماس بگیرید.</p>
+  ) : {
     '': <Dashboard token={token} tick={tick} />, products: <Products {...props} />, inventory: <Inventory {...props} />, categories: <Crud key="c" cfg={categoryCfg} {...props} />, brands: <Crud key="b" cfg={brandCfg} {...props} />,
     slides: <Crud key="s" cfg={slideCfg} {...props} />, banners: <Crud key="n" cfg={bannerCfg} {...props} />, orders: <Orders {...props} />, returns: <Returns {...props} />, partners: <Partners {...props} />, rfqs: <Rfqs {...props} />, warranties: <Warranties {...props} />, services: <Services {...props} />, questions: <Questions {...props} />, files: <Files {...props} />, notifications: <Notifications {...props} />, coupons: <Crud key="cp" cfg={couponCfg} {...props} />, messages: <Messages {...props} />, reviews: <Reviews {...props} />, users: <Users {...props} />, settings: <Settings {...props} />, rate: <Rate {...props} />, instagram: <Instagram {...props} />,
   }[section]
@@ -72,10 +80,10 @@ export default function AdminApp() {
       <aside className="bg-charcoal text-white md:min-h-screen md:w-56 md:shrink-0">
         <div className="flex items-center justify-between px-4 py-3 md:block">
           <p className="text-[18px] font-bold">آبان <span className="text-[12px] font-normal opacity-70">مدیریت</span></p>
-          <p className="hidden pt-1 text-[11px] opacity-60 md:block">{user.name}</p>
+          <p className="hidden pt-1 text-[11px] opacity-60 md:block">{user.name}{staffRole && <span className="block opacity-80">نقش: {ROLE_NAMES[staffRole] || staffRole}</span>}</p>
         </div>
         <nav aria-label="منوی مدیریت" className="flex gap-1 overflow-x-auto px-2 pb-2 md:block md:space-y-0.5 md:overflow-visible md:pb-0">
-          {nav.map(([to, label]) => (
+          {nav.filter(([to]) => can(perms, NAV_PERM[to] ?? '')).map(([to, label]) => (
             <Link key={to} to={`/admin/${to ? to + '/' : ''}`} aria-current={section === to ? 'page' : undefined}
               className={`block whitespace-nowrap rounded-md px-3 py-2 text-[13px] transition-colors ${section === to ? 'bg-white/15 font-semibold' : 'hover:bg-white/10'}`}>{label}</Link>))}
         </nav>

@@ -12,6 +12,7 @@ import { parseSpreadsheet, SheetError } from '../spreadsheet.js'
 import { mapProductRows, PRODUCT_COLUMNS } from '../product-file.js'
 import { xlsxOfRows } from '../xlsx.js'
 import { PRODUCT_SELECT, variantsFor, serializeProduct, serializeOrder, serializeSlide, serializeBanner } from '../serialize.js'
+import { can, canTransition, projectOrder, projectUser, maskContact, FORBIDDEN } from '../permissions.js'
 import { syncSpecs } from '../search.js'
 import { fire, notifyOrderStatus } from '../notify.js'
 import crypto from 'node:crypto'
@@ -560,19 +561,21 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
   r.routes[r.routes.length - 1].raw = 'doc'
 
   /* ---------- سفارش‌ها، پیام‌ها، نظرها ---------- */
-  const withItems = async (orders) => {
+  // پاسخ سفارش‌ها بر اساس نقش پروژه می‌شود: بدون «pii.customer» تلفن ماسک و نشانی/کدپستی/یادداشت حذف می‌شود.
+  const withItems = async (orders, user) => {
     if (!orders.length) return []
     const items = await db.prepare(`SELECT * FROM order_items WHERE order_id IN (${orders.map(() => '?').join(',')}) ORDER BY id`).all(...orders.map((o) => o.id))
-    return orders.map((o) => serializeOrder(o, items.filter((i) => i.order_id === o.id)))
+    return orders.map((o) => projectOrder(serializeOrder(o, items.filter((i) => i.order_id === o.id)), user))
   }
-  r.get(A('/orders'), needAdmin, async ({ query }) => {
+  r.get(A('/orders'), needAdmin, async (ctx) => {
+    const { query } = ctx
     const status = STATUSES.includes(query.status) ? query.status : null
     const limit = Math.min(Math.max(parseInt(query.limit, 10) || 200, 1), 2000)
     const q = String(query.q || '').trim().slice(0, 60)
     const where = [status && 'status = ?', q && "(code ILIKE ? ESCAPE '\\' OR name ILIKE ? ESCAPE '\\' OR phone ILIKE ? ESCAPE '\\')"].filter(Boolean)
     const like = `%${q.replace(/[\\%_]/g, (c) => '\\' + c)}%`
     const rows = await db.prepare(`SELECT * FROM orders ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`).all(...(status ? [status] : []), ...(q ? [like, like, like] : []), limit)
-    return withItems(rows)
+    return withItems(rows, ctx.user)
   })
   r.patch(A('/orders/:id'), needAdmin, async (ctx) => {
     const id = v.int(ctx.params.id, 'id', { min: 1 })
@@ -580,13 +583,16 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     if (!STATUSES.includes(status)) throw new HttpError(400, 'وضعیت نامعتبر است.', { status: `یکی از: ${STATUSES.join(', ')}` })
     const cur = await db.prepare('SELECT * FROM orders WHERE id = ?').get(id)
     if (!cur) throw new HttpError(404, 'سفارش پیدا نشد.')
-    await tx(db, () => setOrderStatus(db, cur, status)) // لغو → برگشت موجودی عددی
+    // ماتریس نقش‌ها (کارت ۴.۴): تأیید = فروش؛ ارسال = انبار؛ «تحویل» فقط مدیر کل؛ لغو = مدیر کل یا مالی (فقط سفارشِ پرداخت‌شده).
+    if (!canTransition(ctx.user.staff_role, cur.status, status, cur.payment_status === 'paid')) throw new HttpError(403, FORBIDDEN)
+    await tx(db, () => setOrderStatus(db, cur, status)) // لغو → برگشت موجودی عددی؛ payment_status دست نمی‌خورد
     const o = await db.prepare('SELECT * FROM orders WHERE id = ?').get(id)
     if (cur.status !== status) fire(notifyOrderStatus({ db, config, providers }, o, status))
-    return (await withItems([o]))[0]
+    return (await withItems([o], ctx.user))[0]
   })
-  // گزارش پیامک/ایمیل‌های ارسالی (با ارائه‌دهندهٔ فیک: فقط ثبت می‌شود)
-  r.get(A('/notifications'), needAdmin, async () => db.prepare('SELECT id, kind, channel, recipient, subject, body, status, error, created_at AS "createdAt" FROM notifications ORDER BY id DESC LIMIT 200').all())
+  // گزارش پیامک/ایمیل‌های ارسالی (با ارائه‌دهندهٔ فیک: فقط ثبت می‌شود)؛ گیرنده برای نقش‌های بدون PII ماسک می‌شود
+  r.get(A('/notifications'), needAdmin, async (ctx) => (await db.prepare('SELECT id, kind, channel, recipient, subject, body, status, error, created_at AS "createdAt" FROM notifications ORDER BY id DESC LIMIT 200').all())
+    .map((n) => (can(ctx.user, 'pii.customer') ? n : { ...n, recipient: maskContact(n.recipient) })))
   r.get(A('/messages'), needAdmin, () => db.prepare('SELECT * FROM contact_messages ORDER BY id DESC LIMIT 200').all())
   r.patch(A('/messages/:id'), needAdmin, async (ctx) => {
     const id = v.int(ctx.params.id, 'id', { min: 1 })
@@ -659,7 +665,11 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
   r.post(A('/instagram/refresh'), needAdmin, async () => { const out = await refreshInstagram(db); return { ...out, instagram: await getInstagram(db) } })
 
   /* ---------- کاربران ---------- */
-  r.get(A('/users'), needAdmin, () => db.prepare('SELECT u.id, u.name, u.phone, u.role, u.created_at AS "createdAt", (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) AS orders FROM users u ORDER BY u.id DESC LIMIT 500').all())
+  // فهرست کاربران طبق نقش پروژه می‌شود (پشتیبانی فقط نام + تلفن؛ فروش بدون نقشِ دیگران؛ مدیر کل همه‌چیز)
+  r.get(A('/users'), needAdmin, async (ctx) => {
+    const rows = await db.prepare('SELECT u.id, u.name, u.phone, u.role, u.staff_role AS "staffRole", u.created_at AS "createdAt", (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) AS orders FROM users u ORDER BY u.id DESC LIMIT 500').all()
+    return rows.map((u) => projectUser(u, ctx.user))
+  })
   // بازنشانی رمز (جایگزین «فراموشی رمز» تا زمان وجود پیامک): رمز موقت یک‌بار نمایش داده می‌شود.
   r.post(A('/users/:id/reset-password'), needAdmin, async (ctx) => {
     const id = v.int(ctx.params.id, 'id', { min: 1 })

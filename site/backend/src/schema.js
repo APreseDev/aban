@@ -540,10 +540,34 @@ CREATE INDEX idx_price_history_entity ON price_history(entity, entity_id, id DES
 CREATE INDEX idx_price_history_untouched ON price_history(entity, entity_id) WHERE reason IN ('rate','manual','rollback');
 `,
   },
+  {
+    // کارت ۴.۴ (نقش‌ها و سطوح دسترسی): فقط افزودنی — جدول roles و ستون users.staff_role.
+    // users.role و CHECK آن ('customer','admin') دست‌نخورده می‌ماند؛ هیچ DROP/حذف ستونی نیست.
+    // تضمین سخت‌افزاری: پس از پُرکردن ردیف‌های موجود، هیچ کاربرِ role='admin' بدون staff_role قابل ثبت نیست
+    // (و مشتریِ عادی هم نمی‌تواند نقش کارکنانی بگیرد). نقشِ ناشناخته هم با FK رد می‌شود.
+    id: '008_roles',
+    sql: `
+CREATE TABLE roles (
+  key TEXT PRIMARY KEY,
+  name TEXT NOT NULL
+);
+INSERT INTO roles (key, name) VALUES
+  ('super_admin', 'مدیر کل'),
+  ('sales', 'فروش'),
+  ('warehouse', 'انبار'),
+  ('support', 'پشتیبانی'),
+  ('finance', 'مالی'),
+  ('content', 'محتوا');
+ALTER TABLE users ADD COLUMN IF NOT EXISTS staff_role TEXT REFERENCES roles(key);
+UPDATE users SET staff_role = 'super_admin' WHERE role = 'admin' AND staff_role IS NULL;
+ALTER TABLE users ADD CONSTRAINT users_admin_needs_staff_role CHECK (role <> 'admin' OR staff_role IS NOT NULL);
+ALTER TABLE users ADD CONSTRAINT users_customer_no_staff_role CHECK (role = 'admin' OR staff_role IS NULL);
+`,
+  },
 ]
 
 // جدول‌هایی که ستون id ندارند (برای افزودن خودکار RETURNING id)
 export const NO_ID_TABLES = new Set(['settings', 'idempotency_keys', 'schema_migrations', 'carts', 'product_specs'])
 
-// ترتیب حذف برای seed:reset (فرزندها قبل از والدها)
-export const ALL_TABLES = ['price_history', 'rate_history', 'service_requests', 'warranties', 'rfqs', 'partner_applications', 'notifications', 'carts', 'product_alerts', 'return_items', 'returns', 'product_files', 'product_questions', 'product_specs', 'proformas', 'otp_codes', 'payments', 'idempotency_keys', 'stock_movements', 'order_items', 'orders', 'reviews', 'product_variants', 'products', 'coupons', 'banners', 'slides', 'contact_messages', 'settings', 'users', 'brands', 'categories', 'schema_migrations']
+// ترتیب حذف برای seed:reset (فرزندها قبل از والدها؛ roles والد users است پس بعد از users می‌آید)
+export const ALL_TABLES = ['price_history', 'rate_history', 'service_requests', 'warranties', 'rfqs', 'partner_applications', 'notifications', 'carts', 'product_alerts', 'return_items', 'returns', 'product_files', 'product_questions', 'product_specs', 'proformas', 'otp_codes', 'payments', 'idempotency_keys', 'stock_movements', 'order_items', 'orders', 'reviews', 'product_variants', 'products', 'coupons', 'banners', 'slides', 'contact_messages', 'settings', 'users', 'roles', 'brands', 'categories', 'schema_migrations']

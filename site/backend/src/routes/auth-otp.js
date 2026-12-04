@@ -1,4 +1,5 @@
 import { HttpError, limiter } from '../http.js'
+import { permsFor } from '../permissions.js'
 import { v } from '../validate.js'
 import { issueOtp, consumeOtp, PURPOSES } from '../otp.js'
 import { hashPassword, signToken, pwStamp } from '../auth.js'
@@ -11,7 +12,7 @@ const MESSAGES = {
 
 export function registerAuthOtp(r, { db, config, needUser, providers }) {
   const otpLimit = limiter(config.limits.otp, 'otp')
-  const publicUser = (u) => ({ id: u.id, name: u.name, phone: u.phone, role: u.role, phoneVerified: !!u.phone_verified_at, segment: u.segment || 'retail', partnerStatus: u.partner_status || 'none' })
+  const publicUser = (u) => ({ id: u.id, name: u.name, phone: u.phone, role: u.role, staffRole: u.staff_role ?? null, perms: permsFor(u), phoneVerified: !!u.phone_verified_at, segment: u.segment || 'retail', partnerStatus: u.partner_status || 'none' })
   const session = (u) => ({ token: signToken({ sub: u.id, role: u.role, pv: pwStamp(u.password_hash) }, config.secret, config.tokenTtlSec), user: publicUser(u) })
   const generic = (devCode) => ({ ok: true, ttlSec: config.otp.ttlSec, resendSec: config.otp.resendSec, ...(devCode && providers.sms.test && !config.production ? { devCode } : {}) })
 

@@ -50,6 +50,6 @@ export async function ensureAdmin(db, { phone, password, production }) {
     pw = crypto.randomBytes(9).toString('base64url'); generated = true
   }
   if (pw.length < 8) throw new Error('ADMIN_PASSWORD باید حداقل ۸ نویسه باشد.')
-  await db.prepare("INSERT INTO users (phone, name, password_hash, role) VALUES (?, 'مدیر', ?, 'admin')").run(phone, await hashPassword(pw))
+  await db.prepare("INSERT INTO users (phone, name, password_hash, role, staff_role) VALUES (?, 'مدیر', ?, 'admin', 'super_admin')").run(phone, await hashPassword(pw))
   return generated ? pw : null
 }

@@ -17,6 +17,7 @@ import { registerQa } from './routes/qa.js'
 import { registerReturns } from './routes/returns.js'
 import { registerAlerts } from './routes/alerts.js'
 import { registerB2b } from './routes/b2b.js'
+import { routePermission, can, FORBIDDEN } from './permissions.js'
 
 const gzip = promisify(zlib.gzip)
 
@@ -115,8 +116,15 @@ export function createApp({ db, config, providers }) {
       const bearer = /^Bearer (.+)$/.exec(req.headers.authorization || '')
       if (bearer) {
         const p = verifyToken(bearer[1], config.secret)
-        const u = p ? await db.prepare('SELECT id, phone, name, role, password_hash, phone_verified_at, segment, partner_status FROM users WHERE id = ?').get(p.sub) : null
-        if (u && p.pv === pwStamp(u.password_hash)) ctx.user = { id: u.id, phone: u.phone, name: u.name, role: u.role, phone_verified_at: u.phone_verified_at, segment: u.segment, partner_status: u.partner_status }
+        const u = p ? await db.prepare('SELECT id, phone, name, role, staff_role, password_hash, phone_verified_at, segment, partner_status FROM users WHERE id = ?').get(p.sub) : null
+        if (u && p.pv === pwStamp(u.password_hash)) ctx.user = { id: u.id, phone: u.phone, name: u.name, role: u.role, staff_role: u.staff_role, phone_verified_at: u.phone_verified_at, segment: u.segment, partner_status: u.partner_status }
+      }
+      // کارت ۴.۴ — سطح دسترسی: هر مسیر /api/admin باید مجوزِ صریخ در permissions.js داشته باشد
+      // (مسیرِ بدون مجوز یا نقشِ بدون مجوز → 403)؛ نبودِ ورودی در همان تست پوشش G1 خطا می‌گیرد.
+      if (route.path.startsWith('/api/admin')) {
+        needAdmin(ctx)
+        const perm = routePermission(req.method, route.path)
+        if (!perm || !can(ctx.user, perm)) throw new HttpError(403, FORBIDDEN)
       }
       if (route.raw) { if (route.raw !== 'material') needAdmin(ctx); ctx.rawBody = await readRaw(req, route.raw === 'doc' ? config.docUploadLimit : config.uploadLimit) }
       else if (['POST', 'PUT', 'PATCH'].includes(req.method)) ctx.body = await readBody(req, config.bodyLimit)
@@ -146,5 +154,6 @@ export function createApp({ db, config, providers }) {
 
   // تایم‌اوت‌ها: اتصال‌های کند/نیمه‌باز (مثل slowloris) منابع سرور را اشغال نمی‌کنند. keepAlive کمی بیشتر از Nginx (۶۰ ثانیه) است.
   const server = http.createServer({ keepAliveTimeout: 65_000, headersTimeout: 20_000, requestTimeout: 30_000 }, handler)
-  return { handler, server, invalidate }
+  // routes برای تست پوشش مجوزها (G1) برمی‌گردد؛ رفتار HTTP تغییری نمی‌کند.
+  return { handler, server, invalidate, routes: router.routes }
 }

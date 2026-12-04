@@ -7,7 +7,7 @@ export function createRouter() {
   const add = (method, path, ...handlers) => {
     const keys = []
     const re = new RegExp('^' + path.replace(/:([a-zA-Z]+)/g, (_, k) => { keys.push(k); return '([^/]+)' }) + '/?$')
-    routes.push({ method, re, keys, handlers })
+    routes.push({ method, path, re, keys, handlers })
   }
   return {
     routes, add,

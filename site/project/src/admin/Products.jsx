@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, assetUrl, postFile, downloadFile } from '../api/client.js'
 import { toCsv, download, PRODUCT_COLUMNS } from './csv.js'
 import { btn, fa, Field, Input, Select, Textarea, Check, Modal, Table, Pill, ImageField } from './kit.jsx'
+import { can } from './perms.js'
 
 const blank = { name: '', slug: '', category: '', brand: '', price: '', oldPrice: '', priceUsd: '', oldPriceUsd: '', inStock: true, isMock: false, short: '', description: '', sku: '', stock: '', images: [], specs: [], variants: [], priceLocked: false, profitPercent: 0 }
 const PAGE = 50
@@ -27,7 +28,8 @@ function QuickStock({ p, token, toast, onSaved }) {
   )
 }
 
-export default function Products({ token, toast, onChanged }) {
+// perms: فهرست مجوزهای کاربر از سرور (کارت ۴.۴)؛ دکمه‌های نوشتنی فقط برای دارندگان مجوز نمایش داده می‌شوند.
+export default function Products({ token, toast, onChanged, perms = [] }) {
   const [items, setItems] = useState(null)
   const [cats, setCats] = useState([])
   const [brands, setBrands] = useState([])
@@ -167,11 +169,11 @@ export default function Products({ token, toast, onChanged }) {
         <div className="flex gap-2">
           <Input aria-label="جست‌وجوی محصول" placeholder="جست‌وجو…" value={q} onChange={(e) => setQ(e.target.value)} className="w-48" />
           <Select aria-label="فیلتر موجودی" value={sf} onChange={(e) => setSf(e.target.value)} className="!h-9 w-40"><option value="">همهٔ کالاها</option><option value="low">کم‌موجودی{lowTh > 0 ? ` (≤ ${fa(lowTh)})` : ''}</option><option value="out">ناموجود</option></Select>
-          <label className={`${btn.ghost} h-9 cursor-pointer`}>{impBusy ? 'در حال ورود…' : 'ورود CSV/اکسل'}<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" onChange={importFile} disabled={impBusy} /></label>
+          {can(perms, 'product.import') && <label className={`${btn.ghost} h-9 cursor-pointer`}>{impBusy ? 'در حال ورود…' : 'ورود CSV/اکسل'}<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" onChange={importFile} disabled={impBusy} /></label>}
           <button type="button" className={`${btn.ghost} h-9`} onClick={exportCsv} title="خروجی CSV">خروجی CSV</button>
-          <button type="button" className={`${btn.ghost} h-9`} onClick={exportXlsx} disabled={impBusy} title="خروجی اکسل (.xlsx)">خروجی اکسل</button>
-          <button type="button" className={`${btn.ghost} h-9`} onClick={openBulk} disabled={!sel.size}>ویرایش گروهی{sel.size > 0 ? ` (${fa(sel.size)})` : ''}</button>
-          <button type="button" className={btn.primary} onClick={() => open(null)}>+ محصول جدید</button>
+          {can(perms, 'product.read') && <button type="button" className={`${btn.ghost} h-9`} onClick={exportXlsx} disabled={impBusy} title="خروجی اکسل (.xlsx)">خروجی اکسل</button>}
+          {can(perms, 'product.bulk') && <button type="button" className={`${btn.ghost} h-9`} onClick={openBulk} disabled={!sel.size}>ویرایش گروهی{sel.size > 0 ? ` (${fa(sel.size)})` : ''}</button>}
+          {can(perms, 'product.write') && <button type="button" className={btn.primary} onClick={() => open(null)}>+ محصول جدید</button>}
         </div>
       </div>
       {imp && (
@@ -187,7 +189,7 @@ export default function Products({ token, toast, onChanged }) {
           <button type="button" className="text-primary underline" onClick={togglePageSel}>انتخاب/لغو انتخاب صفحهٔ فعلی</button>
           {sel.size > 0 && <>
             <span><b>{fa(sel.size)}</b> محصول انتخاب شده.</span>
-            <button type="button" className="text-primary underline" onClick={openBulk}>ویرایش گروهی…</button>
+            {can(perms, 'product.bulk') && <button type="button" className="text-primary underline" onClick={openBulk}>ویرایش گروهی…</button>}
             <button type="button" className="text-muted underline" onClick={() => setSel(new Set())}>لغو انتخاب</button>
           </>}
         </div>
@@ -202,9 +204,9 @@ export default function Products({ token, toast, onChanged }) {
               <td>{p.category}</td><td>{p.brand || '—'}</td><td>{fa(p.price)}{p.priceUsd != null && <div className="text-[11px] text-subtle" dir="ltr">${p.priceUsd}</div>}{p.priceLocked && <div className="text-[11px] font-medium text-gold">قفل قیمت دستی</div>}</td>
               <td>{p.variants?.length
                 ? <button type="button" className="text-[12px] text-primary underline" onClick={() => open(p)} title="موجودی هر مدل را در فرم ویرایش ثبت کنید">{p.variants.map((x) => (x.stock == null ? '∞' : fa(x.stock))).join(' / ')}</button>
-                : <QuickStock p={p} token={token} toast={toast} onSaved={(u) => { setItems((list) => list.map((x) => (x.id === u.id ? u : x))); onChanged?.() }} />}</td>
+                : can(perms, 'product.stock') ? <QuickStock p={p} token={token} toast={toast} onSaved={(u) => { setItems((list) => list.map((x) => (x.id === u.id ? u : x))); onChanged?.() }} /> : <span className="text-muted">{p.stock == null ? '∞' : fa(p.stock)}</span>}</td>
               <td><div className="flex flex-wrap gap-1"><Pill tone={!p.inStock ? 'red' : lowItem(p) ? 'gold' : 'green'}>{!p.inStock ? 'ناموجود' : lowItem(p) ? 'کم‌موجودی' : 'موجود'}</Pill>{p.isMock && <Pill tone="gold">نمایشی</Pill>}</div></td>
-              <td><div className="flex gap-1.5"><button type="button" className={btn.ghost} onClick={() => open(p)}>ویرایش</button><button type="button" className={btn.danger} onClick={() => del(p)}>حذف</button></div></td>
+              <td><div className="flex gap-1.5">{can(perms, 'product.write') && <button type="button" className={btn.ghost} onClick={() => open(p)}>ویرایش</button>}{can(perms, 'product.write') && <button type="button" className={btn.danger} onClick={() => del(p)}>حذف</button>}</div></td>
             </tr>
           ))}
         </Table>
