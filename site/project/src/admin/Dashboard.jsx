@@ -129,6 +129,14 @@ export default function Dashboard({ token, tick }) {
         </div>
       )}
 
+      {/* هشدار سلامت منبع نرخ (کارت ۴.۱۰): شکست پیاپی یا نرخِ قدیمی — قیمت‌ها با آخرین نرخ موفق ثابت می‌مانند */}
+      {s?.rateProblem && (
+        <div role="alert" className="mb-4 rounded-xl border border-gold bg-gold/20 p-3 text-[13px] leading-6">
+          {s.rateProblem}
+          <Link to="/admin/rate/" className="ms-2 text-primary underline">بخش نرخ دلار</Link>
+        </div>
+      )}
+
       {preset === 'custom' && (
         <div className="mb-4 flex flex-wrap items-end gap-3 rounded-xl bg-white p-3 shadow-raised">
           <label className="text-[12px] text-muted"><span className="mb-1 block">از تاریخ</span><input type="date" dir="ltr" value={custom.from} max={custom.to || undefined} onChange={(e) => setCustom({ ...custom, from: e.target.value })} className="h-9 rounded-md border border-silver bg-white px-2 text-[13px] text-ink" /></label>

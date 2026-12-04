@@ -489,10 +489,61 @@ CREATE INDEX idx_stock_mv_created ON stock_movements(created_at DESC);
 CREATE INDEX idx_stock_mv_order ON stock_movements(order_id) WHERE order_id IS NOT NULL;
 `,
   },
+  {
+    // کارت ۴.۱۰: موتور قیمت‌گذاری ارزی — فقط افزودن ستون و جدول؛ هیچ داده یا ستون موجودی حذف/تغییر نمی‌کند.
+    // price_locked: قفل صریح قیمت دستی (قیمت با تغییر نرخ عوض نمی‌شود).
+    // profit_percent (محصول): حاشیه سود؛ قیمت = دلاری × نرخ × (۱ + سود/۱۰۰).
+    // profit_percent (مدل): NULL یعنی از محصول ارث می‌برد؛ عدد صفر یعنی سود مستقل صفر.
+    // rate_history / price_history: تاریخچهٔ نرخ و قیمت برای پیش‌نمایش، ردیابی و بازگردانی منطقی.
+    id: '007_pricing',
+    sql: `
+ALTER TABLE products ADD COLUMN IF NOT EXISTS price_locked BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS profit_percent NUMERIC(6,2) NOT NULL DEFAULT 0;
+ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS price_locked BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE product_variants ADD COLUMN IF NOT EXISTS profit_percent NUMERIC(6,2);
+CREATE TABLE rate_history (
+  id BIGSERIAL PRIMARY KEY,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  event TEXT NOT NULL DEFAULT 'manual',
+  value NUMERIC(14,2) NOT NULL,
+  value_before NUMERIC(14,2),
+  step INTEGER NOT NULL,
+  step_before INTEGER,
+  source TEXT NOT NULL DEFAULT '',
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  products_changed INTEGER NOT NULL DEFAULT 0,
+  variants_changed INTEGER NOT NULL DEFAULT 0,
+  products_total INTEGER NOT NULL DEFAULT 0,
+  variants_total INTEGER NOT NULL DEFAULT 0,
+  locked_count INTEGER NOT NULL DEFAULT 0,
+  detail JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX idx_rate_history_created ON rate_history(created_at DESC);
+CREATE TABLE price_history (
+  id BIGSERIAL PRIMARY KEY,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  rate_history_id BIGINT REFERENCES rate_history(id) ON DELETE SET NULL,
+  entity TEXT NOT NULL,
+  entity_id BIGINT NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  price_before BIGINT,
+  price_after BIGINT,
+  old_price_before BIGINT,
+  old_price_after BIGINT,
+  price_usd DOUBLE PRECISION,
+  reason TEXT NOT NULL DEFAULT 'rate',
+  note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_price_history_created ON price_history(created_at DESC);
+CREATE INDEX idx_price_history_rate ON price_history(rate_history_id) WHERE rate_history_id IS NOT NULL;
+CREATE INDEX idx_price_history_entity ON price_history(entity, entity_id, id DESC);
+CREATE INDEX idx_price_history_untouched ON price_history(entity, entity_id) WHERE reason IN ('rate','manual','rollback');
+`,
+  },
 ]
 
 // جدول‌هایی که ستون id ندارند (برای افزودن خودکار RETURNING id)
 export const NO_ID_TABLES = new Set(['settings', 'idempotency_keys', 'schema_migrations', 'carts', 'product_specs'])
 
 // ترتیب حذف برای seed:reset (فرزندها قبل از والدها)
-export const ALL_TABLES = ['service_requests', 'warranties', 'rfqs', 'partner_applications', 'notifications', 'carts', 'product_alerts', 'return_items', 'returns', 'product_files', 'product_questions', 'product_specs', 'proformas', 'otp_codes', 'payments', 'idempotency_keys', 'stock_movements', 'order_items', 'orders', 'reviews', 'product_variants', 'products', 'coupons', 'banners', 'slides', 'contact_messages', 'settings', 'users', 'brands', 'categories', 'schema_migrations']
+export const ALL_TABLES = ['price_history', 'rate_history', 'service_requests', 'warranties', 'rfqs', 'partner_applications', 'notifications', 'carts', 'product_alerts', 'return_items', 'returns', 'product_files', 'product_questions', 'product_specs', 'proformas', 'otp_codes', 'payments', 'idempotency_keys', 'stock_movements', 'order_items', 'orders', 'reviews', 'product_variants', 'products', 'coupons', 'banners', 'slides', 'contact_messages', 'settings', 'users', 'brands', 'categories', 'schema_migrations']

@@ -11,7 +11,7 @@ export async function variantsFor(db, ids) {
   const m = new Map()
   for (const r of rows) {
     if (!m.has(r.product_id)) m.set(r.product_id, [])
-    m.get(r.product_id).push({ id: r.id, name: r.name, price: r.price, priceUsd: r.price_usd ?? undefined, inStock: !!r.in_stock, stock: r.stock ?? undefined })
+    m.get(r.product_id).push({ id: r.id, name: r.name, price: r.price, priceUsd: r.price_usd ?? undefined, inStock: !!r.in_stock, stock: r.stock ?? undefined, priceLocked: !!r.price_locked, ...(r.profit_percent == null ? {} : { profitPercent: Number(r.profit_percent) }) })
   }
   return m
 }
@@ -26,6 +26,7 @@ export function serializeProduct(r, variants, { lite = false } = {}) {
   const out = {
     id: r.id, slug: r.slug, name: r.name, category: r.category_slug, brand: r.brand_name || '',
     price: r.price, oldPrice: r.old_price ?? undefined, priceUsd: r.price_usd ?? undefined, oldPriceUsd: r.old_price_usd ?? undefined, inStock: !!r.in_stock, sold: r.sold ?? 0, short: r.short,
+    priceLocked: !!r.price_locked, profitPercent: Number(r.profit_percent) || 0,
     specs, image: r.image || undefined, isMock: !!r.is_mock,
     images, description: r.description || '', sku: r.sku || '', stock: r.stock ?? undefined,
     rating: r.rating_avg ?? undefined, reviewCount: r.review_count ?? 0,

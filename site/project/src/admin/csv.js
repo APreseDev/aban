@@ -35,6 +35,9 @@ const ALIASES = {
   price: ['price', 'قیمت', 'قیمتتومان'], oldPrice: ['oldprice', 'قیمتقبل', 'قیمتقبلازتخفیف'], priceUsd: ['priceusd', 'قیمتدلاری'], oldPriceUsd: ['oldpriceusd', 'قیمتدلاریقبل'],
   stock: ['stock', 'موجودی', 'تعدادموجودی'], sku: ['sku', 'کد', 'کدمحصول'], short: ['short', 'توضیحکوتاه'], description: ['description', 'توضیحات', 'توضیحکامل'],
   image: ['image', 'تصویر'], images: ['images', 'تصاویر'], inStock: ['instock', 'وضعیت', 'موجود'],
+  // کارت ۴.۱۰: قفل قیمت دستی و حاشیه سود (در ورود/خروج CSV هم رعایت می‌شود)
+  priceLocked: ['pricelocked', 'قفلقیمت', 'قفل'],
+  profitPercent: ['profitpercent', 'profit', 'حاشیسود', 'سوددرصد'],
 }
 const squash = (s) => String(s).toLowerCase().replace(/[\s‌_()\-]/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک')
 export function csvToProducts(text) {
@@ -45,9 +48,10 @@ export function csvToProducts(text) {
     const o = {}
     map.forEach((k, i) => { if (k && String(r[i] ?? '').trim() !== '') o[k] = String(r[i]).trim() })
     if (o.inStock !== undefined) o.inStock = !['ناموجود', '0', 'false', 'no', 'خیر'].includes(o.inStock.toLowerCase())
+    if (o.priceLocked !== undefined) o.priceLocked = !['0', 'false', 'no', 'خیر'].includes(String(o.priceLocked).toLowerCase())
     if (o.image && !o.images) o.images = [o.image]
     delete o.image
     return o
   })
 }
-export const PRODUCT_COLUMNS = ['name', 'slug', 'category', 'brand', 'price', 'oldPrice', 'priceUsd', 'stock', 'sku', 'short', 'description', 'images', 'inStock']
+export const PRODUCT_COLUMNS = ['name', 'slug', 'category', 'brand', 'price', 'oldPrice', 'priceUsd', 'stock', 'sku', 'short', 'description', 'images', 'inStock', 'priceLocked', 'profitPercent']

@@ -7,7 +7,7 @@ import { normCode } from '../coupons.js'
 import { setOrderStatus, setStockValue, logStockMove } from '../stock.js'
 import { getSettings, saveSettings } from '../settings.js'
 import { getInstagram, saveInstagram, refreshInstagram } from '../instagram.js'
-import { getRate, saveRateConfig, fetchRate, toToman } from '../rate.js'
+import { getRate, saveRateConfig, fetchRate, calcPrice, previewRate, listRateHistory, getRateHistory, rollbackRate } from '../rate.js'
 import { PRODUCT_SELECT, variantsFor, serializeProduct, serializeOrder, serializeSlide, serializeBanner } from '../serialize.js'
 import { syncSpecs } from '../search.js'
 import { fire, notifyOrderStatus } from '../notify.js'
@@ -35,20 +35,35 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     }
     const priceUsd = usd(b.priceUsd, 'priceUsd', 'قیمت دلاری')
     const oldPriceUsd = usd(b.oldPriceUsd, 'oldPriceUsd', 'قیمت دلاری قبل')
-    const price = priceUsd !== null ? toToman(priceUsd, rate.value, rate.step) : v.int(b.price, 'price', { label: 'قیمت' })
-    const oldPrice = oldPriceUsd !== null ? toToman(oldPriceUsd, rate.value, rate.step) : (b.oldPrice == null || b.oldPrice === '' ? null : v.int(b.oldPrice, 'oldPrice', { label: 'قیمت قبل' }))
+    // کارت ۴.۱۰: حاشیه سود و قفل صریح قیمت دستی.
+    // قفل: قیمت از فرمِ دستی خوانده می‌شود و با تغییر نرخ عوض نمی‌شود (تا هنگام برداشتن قفل).
+    const profitPercent = v.num(b.profitPercent ?? 0, 'profitPercent', { min: 0, max: 1000, label: 'حاشیه سود (٪)' })
+    const priceLocked = v.bool(b.priceLocked)
+    if (priceLocked && priceUsd !== null && (b.price == null || b.price === '')) throw new HttpError(400, 'این محصول «قفل قیمت دستی» دارد؛ قیمت تومانی را وارد کنید یا قفل را بردارید.', { price: 'قیمت دستی لازم است' })
+    const priced = !priceLocked && priceUsd !== null
+    const price = priced ? calcPrice(priceUsd, rate.value, rate.step, profitPercent) : v.int(b.price, 'price', { label: 'قیمت' })
+    const oldPrice = !priceLocked && oldPriceUsd !== null ? calcPrice(oldPriceUsd, rate.value, rate.step, profitPercent) : (b.oldPrice == null || b.oldPrice === '' ? null : v.int(b.oldPrice, 'oldPrice', { label: 'قیمت قبل' }))
     if (oldPrice !== null && oldPrice < price) throw new HttpError(400, 'قیمت قبل نباید کمتر از قیمت فعلی باشد.', { oldPrice: 'نامعتبر' })
     const specs = Array.isArray(b.specs) ? b.specs.slice(0, 40).map((s, i) => [v.str(s?.[0], `specs.${i}`, { max: 80 }), v.str(s?.[1], `specs.${i}`, { max: 200 })]) : []
     const variants = Array.isArray(b.variants) ? b.variants.slice(0, 40).map((x, i) => {
       // موجودی عددی مدل: خالی = فقط موجود/ناموجود؛ عدد = موجودی دقیق (۰ ⇒ ناموجود)
       const vStock = x?.stock == null || x.stock === '' ? null : v.int(x.stock, `variants.${i}.stock`, { min: 0, max: 1_000_000, label: 'موجودی مدل' })
+      const vProfit = x?.profitPercent == null || x.profitPercent === '' ? null : v.num(x.profitPercent, `variants.${i}.profitPercent`, { min: 0, max: 1000, label: 'حاشیه سود مدل' })
+      // قفلِ محصول روی مدل‌ها هم اثر دارد (قفل مؤثر) اما فقط «قفل خودِ مدل» در دیتابیس ذخیره می‌شود؛
+      // وگرنه برداشتن قفلِ محصول، مدل‌ها را برای همیشه قفل‌نشده نگه می‌داشت.
+      const ownLocked = v.bool(x?.priceLocked)
+      const effLocked = priceLocked || ownLocked
+      const vUsd = usd(x?.priceUsd, `variants.${i}.priceUsd`, 'قیمت دلاری مدل')
+      if (effLocked && vUsd !== null && (x?.price == null || x.price === '')) throw new HttpError(400, `مدل شماره ${i + 1} «قفل قیمت دستی» دارد؛ قیمت تومانی مدل را وارد کنید.`, { [`variants.${i}.price`]: 'قیمت دستی لازم است' })
       return {
       id: x?.id == null || x.id === '' ? null : v.int(x.id, `variants.${i}.id`, { min: 1 }),
       stock: vStock,
       name: v.str(x?.name, `variants.${i}.name`, { max: 80, label: 'نام مدل' }),
-      priceUsd: usd(x?.priceUsd, `variants.${i}.priceUsd`, 'قیمت دلاری مدل'),
-      price: (x?.priceUsd != null && x.priceUsd !== '') ? toToman(Number(normDigits(String(x.priceUsd))), rate.value, rate.step) : v.int(x?.price, `variants.${i}.price`, { label: 'قیمت مدل' }),
+      priceUsd: vUsd,
+      price: !effLocked && vUsd !== null ? calcPrice(vUsd, rate.value, rate.step, vProfit ?? profitPercent) : v.int(x?.price, `variants.${i}.price`, { label: 'قیمت مدل' }),
       inStock: vStock !== null ? vStock > 0 : (x?.inStock === undefined ? true : v.bool(x.inStock)),
+      priceLocked: ownLocked,
+      profitPercent: vProfit,
     } }) : []
     const images = Array.isArray(b.images) ? b.images.slice(0, 8).map((u, i) => v.url(u, `images.${i}`)) : []
     const stockIn = b.stock == null || b.stock === '' ? null : v.int(b.stock, 'stock', { min: 0, max: 1_000_000, label: 'موجودی' })
@@ -62,6 +77,7 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
       categoryId: cat.id,
       brand: v.optStr(b.brand, 'brand', { max: 80 }),
       price, oldPrice, priceUsd, oldPriceUsd, inStock: hasVariants ? variants.some((x) => x.inStock) : stock !== null ? stock > 0 : (b.inStock === undefined ? true : v.bool(b.inStock)),
+      priceLocked, profitPercent,
       short: v.optStr(b.short, 'short', { max: 500 }), specs, variants,
       image,
       isMock: v.bool(b.isMock),
@@ -73,17 +89,27 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     return (await db.prepare('SELECT id FROM brands WHERE name = ?').get(name)).id
   }
   // مدل‌های موجود با همان شناسه به‌روز می‌شوند (نه حذف و ساخت دوباره)؛ وگرنه سبد خرید مشتریان و سابقه سفارش‌ها به شناسه‌ٔ قدیمی اشاره می‌کرد.
+  // تاریخچه قیمت (کارت ۴.۱۰): هر تغییر قیمتِ دستی یا تغییر قفل ثبت می‌شود تا بازگردانیِ نرخ، دستِ کاربر را خراب نکند.
+  const logPriceMove = async ({ entity, id, label, before, after, reason, note = '', priceUsd = null }) => {
+    const bp = before?.price == null ? null : Number(before.price)
+    const ap = after?.price == null ? null : Number(after.price)
+    const priceChanged = bp !== ap
+    const oldChanged = (before?.old_price ?? null) !== (after?.old_price ?? null)
+    if (!priceChanged && !oldChanged && reason === 'manual') return
+    await db.prepare(`INSERT INTO price_history (entity, entity_id, label, price_before, price_after, old_price_before, old_price_after, price_usd, reason, note)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(entity, id, label ?? '', bp, ap, before?.old_price ?? null, after?.old_price ?? null, priceUsd, reason, note)
+  }
   const saveVariants = async (pid, variants, by = {}) => {
     const userId = by.userId ?? null
-    const before = new Map((await db.prepare('SELECT id, name, stock FROM product_variants WHERE product_id = ?').all(pid)).map((r) => [r.id, r]))
+    const before = new Map((await db.prepare('SELECT id, name, stock, price, price_usd, price_locked, profit_percent FROM product_variants WHERE product_id = ?').all(pid)).map((r) => [r.id, r]))
     const existing = new Set(before.keys())
     const keep = new Set()
     const saved = []
-    const ins = db.prepare('INSERT INTO product_variants (product_id, name, price, price_usd, in_stock, stock, sort) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    const upd = db.prepare('UPDATE product_variants SET name = ?, price = ?, price_usd = ?, in_stock = ?, stock = ?, sort = ? WHERE id = ? AND product_id = ?')
+    const ins = db.prepare('INSERT INTO product_variants (product_id, name, price, price_usd, in_stock, stock, sort, price_locked, profit_percent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    const upd = db.prepare('UPDATE product_variants SET name = ?, price = ?, price_usd = ?, in_stock = ?, stock = ?, sort = ?, price_locked = ?, profit_percent = ? WHERE id = ? AND product_id = ?')
     for (const [i, x] of variants.entries()) {
-      if (x.id != null && existing.has(x.id) && !keep.has(x.id)) { await upd.run(x.name, x.price, x.priceUsd, x.inStock ? 1 : 0, x.stock, i, x.id, pid); keep.add(x.id); saved.push({ id: x.id, name: x.name, stock: x.stock }) }
-      else { const nid = Number((await ins.run(pid, x.name, x.price, x.priceUsd, x.inStock ? 1 : 0, x.stock, i)).lastInsertRowid); keep.add(nid); saved.push({ id: nid, name: x.name, stock: x.stock }) }
+      if (x.id != null && existing.has(x.id) && !keep.has(x.id)) { await upd.run(x.name, x.price, x.priceUsd, x.inStock ? 1 : 0, x.stock, i, !!x.priceLocked, x.profitPercent, x.id, pid); keep.add(x.id); saved.push({ id: x.id, name: x.name, stock: x.stock }) }
+      else { const nid = Number((await ins.run(pid, x.name, x.price, x.priceUsd, x.inStock ? 1 : 0, x.stock, i, !!x.priceLocked, x.profitPercent)).lastInsertRowid); keep.add(nid); saved.push({ id: nid, name: x.name, stock: x.stock }) }
     }
     // تاریخچه (کارت ۴.۲): مدل حذف‌شده قبل از DELETE ثبت می‌شود تا سابقه از بین نرود
     for (const id of existing) if (!keep.has(id)) {
@@ -96,6 +122,13 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
       if (!b) await logStockMove(db, { productId: pid, variantId: v.id, variantName: v.name, from: null, to: v.stock, reason: 'manual', userId, note: 'مدل جدید' })
       else await logStockMove(db, { productId: pid, variantId: v.id, variantName: v.name, from: b.stock, to: v.stock, reason: 'manual', userId, note: 'ویرایش محصول' })
     }
+    // تاریخچه قیمت مدل‌ها (فقط مدل‌های موجود؛ مدل جدید قیمتِ «قبل» ندارد)
+    for (const x of variants) {
+      if (x.id == null || !before.has(x.id)) continue
+      const b = before.get(x.id)
+      await logPriceMove({ entity: 'variant', id: x.id, label: x.name, before: b, after: { price: x.price }, reason: 'manual', note: 'ویرایش مدل', priceUsd: x.priceUsd })
+      if (!!b.price_locked !== !!x.priceLocked) await logPriceMove({ entity: 'variant', id: x.id, label: x.name, before: { price: b.price }, after: { price: b.price }, reason: 'lock', note: x.priceLocked ? 'قفل قیمت مدل فعال شد' : 'قفل قیمت مدل برداشته شد', priceUsd: x.priceUsd })
+    }
   }
   const loadProduct = async (id) => {
     const row = await db.prepare(`${PRODUCT_SELECT} WHERE p.id = ?`).get(id)
@@ -104,18 +137,21 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
   const uniqueGuard = (e) => { if (isUnique(e)) throw new HttpError(409, 'این شناسه (slug) قبلاً استفاده شده است.', { slug: 'تکراری' }); throw e }
 
   const insertProduct = async (p, by = {}) => {
-    const id = Number((await db.prepare('INSERT INTO products (slug, name, category_id, brand_id, price, old_price, price_usd, old_price_usd, in_stock, short, specs, image, is_mock, images, description, sku, stock) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(p.slug, p.name, p.categoryId, await brandId(p.brand), p.price, p.oldPrice, p.priceUsd, p.oldPriceUsd, p.inStock ? 1 : 0, p.short, JSON.stringify(p.specs), p.image, p.isMock ? 1 : 0, JSON.stringify(p.images), p.description, p.sku, p.stock)).lastInsertRowid)
+    const id = Number((await db.prepare('INSERT INTO products (slug, name, category_id, brand_id, price, old_price, price_usd, old_price_usd, in_stock, short, specs, image, is_mock, images, description, sku, stock, price_locked, profit_percent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(p.slug, p.name, p.categoryId, await brandId(p.brand), p.price, p.oldPrice, p.priceUsd, p.oldPriceUsd, p.inStock ? 1 : 0, p.short, JSON.stringify(p.specs), p.image, p.isMock ? 1 : 0, JSON.stringify(p.images), p.description, p.sku, p.stock, !!p.priceLocked, p.profitPercent)).lastInsertRowid)
     await logStockMove(db, { productId: id, from: null, to: p.stock, reason: 'manual', userId: by.userId ?? null, note: 'محصول جدید' })
     await saveVariants(id, p.variants, by)
     await syncSpecs(db, id, p.specs)
     return id
   }
   const updateProduct = async (id, p, by = {}) => {
-    const before = await db.prepare('SELECT stock FROM products WHERE id = ?').get(id)
-    await db.prepare('UPDATE products SET slug=?, name=?, category_id=?, brand_id=?, price=?, old_price=?, price_usd=?, old_price_usd=?, in_stock=?, short=?, specs=?, image=?, is_mock=?, images=?, description=?, sku=?, stock=? WHERE id=?')
-      .run(p.slug, p.name, p.categoryId, await brandId(p.brand), p.price, p.oldPrice, p.priceUsd, p.oldPriceUsd, p.inStock ? 1 : 0, p.short, JSON.stringify(p.specs), p.image, p.isMock ? 1 : 0, JSON.stringify(p.images), p.description, p.sku, p.stock, id)
+    const before = await db.prepare('SELECT stock, price, old_price, price_usd, price_locked, profit_percent FROM products WHERE id = ?').get(id)
+    await db.prepare('UPDATE products SET slug=?, name=?, category_id=?, brand_id=?, price=?, old_price=?, price_usd=?, old_price_usd=?, in_stock=?, short=?, specs=?, image=?, is_mock=?, images=?, description=?, sku=?, stock=?, price_locked=?, profit_percent=? WHERE id=?')
+      .run(p.slug, p.name, p.categoryId, await brandId(p.brand), p.price, p.oldPrice, p.priceUsd, p.oldPriceUsd, p.inStock ? 1 : 0, p.short, JSON.stringify(p.specs), p.image, p.isMock ? 1 : 0, JSON.stringify(p.images), p.description, p.sku, p.stock, !!p.priceLocked, p.profitPercent, id)
     await logStockMove(db, { productId: id, from: before.stock, to: p.stock, reason: 'manual', userId: by.userId ?? null, note: 'ویرایش محصول' })
+    // تاریخچه قیمت/قفل (کارت ۴.۱۰) — پیش از ذخیرهٔ مدل‌ها تا ترتیب شناسه‌ها درست بماند
+    await logPriceMove({ entity: 'product', id, label: p.name, before, after: { price: p.price, old_price: p.oldPrice }, reason: 'manual', note: 'ویرایش محصول', priceUsd: p.priceUsd })
+    if (!!before.price_locked !== !!p.priceLocked) await logPriceMove({ entity: 'product', id, label: p.name, before: { price: before.price, old_price: before.old_price }, after: { price: before.price, old_price: before.old_price }, reason: 'lock', note: p.priceLocked ? 'قفل قیمت دستی فعال شد' : 'قفل قیمت دستی برداشته شد', priceUsd: p.priceUsd })
     await saveVariants(id, p.variants, by)
     await syncSpecs(db, id, p.specs)
   }
@@ -399,8 +435,15 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
 
   /* ---------- نرخ دلار ---------- */
   r.get(A('/rate'), needAdmin, () => getRate(db))
-  r.put(A('/rate'), needAdmin, (ctx) => saveRateConfig(db, ctx.body))
+  r.put(A('/rate'), needAdmin, (ctx) => saveRateConfig(db, ctx.body, { userId: ctx.user.id }))
   r.post(A('/rate/refresh'), needAdmin, async () => { const out = await fetchRate(db); return { ...out, rate: await getRate(db) } })
+  // پیش‌نمایش تغییر قیمت‌ها پیش از اعمال گروهی (فقط خواندن؛ هیچ چیزی نوشته نمی‌شود)
+  r.get(A('/rate/preview'), needAdmin, (ctx) => previewRate(db, { value: ctx.query.value, step: ctx.query.step }))
+  // تاریخچهٔ نرخ و قیمت + وضعیت بازگردانی هر رویداد
+  r.get(A('/rate/history'), needAdmin, (ctx) => listRateHistory(db, { limit: ctx.query.limit }))
+  r.get(A('/rate/history/:id'), needAdmin, (ctx) => getRateHistory(db, v.int(ctx.params.id, 'id', { min: 1 })))
+  // بازگردانی منطقی: فقط آخرین رویداد، فقط ردیف‌هایی که از آن زمان دست نخورده‌اند، با قفل هم‌زمانی
+  r.post(A('/rate/history/:id/rollback'), needAdmin, async (ctx) => rollbackRate(db, v.int(ctx.params.id, 'id', { min: 1 }), { userId: ctx.user.id }))
 
   /* ---------- اینستاگرام ---------- */
   r.get(A('/instagram'), needAdmin, () => getInstagram(db))
@@ -424,17 +467,25 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     return simple + vars
   }
   const count = async (sql) => (await db.prepare(sql).get()).n
-  r.get(A('/stats'), needAdmin, async () => ({
-    products: await count('SELECT COUNT(*) n FROM products'),
-    orders: await count('SELECT COUNT(*) n FROM orders'),
-    pendingOrders: await count("SELECT COUNT(*) n FROM orders WHERE status = 'pending'"),
-    unhandledMessages: await count('SELECT COUNT(*) n FROM contact_messages WHERE handled = 0'),
-    pendingReviews: await count('SELECT COUNT(*) n FROM reviews WHERE approved = 0'),
-    users: await count('SELECT COUNT(*) n FROM users'),
-    // کالاهای کم‌موجودی/ناموجود (فقط کالاهایی که موجودی عددی دارند؛ مدل‌ها هم حساب می‌شوند)
-    lowStock: await stockCount(),
-    outOfStock: await count('SELECT COUNT(*) n FROM products WHERE in_stock = 0'),
-  }))
+  r.get(A('/stats'), needAdmin, async () => {
+    // هشدار مدیر دربارهٔ سلامت منبع نرخ (کارت ۴.۱۰): شکست پیاپی یا نرخِ قدیمی
+    const rate = await getRate(db)
+    return {
+      products: await count('SELECT COUNT(*) n FROM products'),
+      orders: await count('SELECT COUNT(*) n FROM orders'),
+      pendingOrders: await count("SELECT COUNT(*) n FROM orders WHERE status = 'pending'"),
+      unhandledMessages: await count('SELECT COUNT(*) n FROM contact_messages WHERE handled = 0'),
+      pendingReviews: await count('SELECT COUNT(*) n FROM reviews WHERE approved = 0'),
+      users: await count('SELECT COUNT(*) n FROM users'),
+      // کالاهای کم‌موجودی/ناموجود (فقط کالاهایی که موجودی عددی دارند؛ مدل‌ها هم حساب می‌شوند)
+      lowStock: await stockCount(),
+      outOfStock: await count('SELECT COUNT(*) n FROM products WHERE in_stock = 0'),
+      rateFailStreak: rate.failStreak,
+      rateProblem: rate.failStreak >= 3
+        ? `دریافت خودکار نرخ ${rate.failStreak} بار پیاپی ناموفق بوده است؛ آخرین نرخ موفق نگه داشته شده و قیمت‌ها ثابت مانده‌اند.`
+        : rate.stale ? 'نرخ دلار بیش از حد مجاز به‌روز نشده است؛ قیمت‌ها با آخرین نرخ موفق نمایش داده می‌شوند.' : null,
+    }
+  })
   // گزارش فروش و سفارش‌ها برای داشبورد (کارت ۴.۱)؛ فقط مدیر. پارامترها: from و to (YYYY-MM-DD، به وقت تهران)
   r.get(A('/dashboard'), needAdmin, (ctx) => getDashboard(db, ctx.query))
   // گزارش موجودی و هشدار کمبود (کارت ۴.۲)؛ فقط مدیر. filter: all|low|out|untracked

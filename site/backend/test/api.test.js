@@ -1556,3 +1556,301 @@ test('inventory 4.2: stock movements record who/what/when for manual edit, order
   assert.equal(vm.items[1].oldStock, null); assert.equal(vm.items[1].newStock, 6)
   assert.equal((await call('GET', `/api/admin/stock-movements?variantId=${m.variants[0].id}`, { token: adm })).json.total, 2)
 })
+
+/* ======================= کارت ۴.۱۰: موتور قیمت‌گذاری ارزی ======================= */
+
+test('pricing 4.10: preview is read-only and equals apply exactly (locks honored)', async (t) => {
+  const { call, close, db } = await boot(); t.after(close)
+  const adm = await adminLogin(call)
+  await call('PUT', '/api/admin/rate', { token: adm, body: { value: 300000, step: 1000 } })
+  // کالاها: آزاد با سود ۱۰٪ و قیمت قبل دلاری، قفل‌شده، تومانیِ بدون دلار، و چندمدلی با مدل قفل‌شده
+  const a = (await call('POST', '/api/admin/products', { token: adm, body: { name: 'آزاد', slug: 'pv-free', category: 'faucets', priceUsd: 20, oldPriceUsd: 25, profitPercent: 10 } })).json
+  const b = (await call('POST', '/api/admin/products', { token: adm, body: { name: 'قفلی', slug: 'pv-lock', category: 'faucets', priceUsd: 25, priceLocked: true, price: 9_999_000 } })).json
+  const c = (await call('POST', '/api/admin/products', { token: adm, body: { name: 'تومانی', slug: 'pv-rial', category: 'faucets', price: 7_777_000 } })).json
+  const d = (await call('POST', '/api/admin/products', { token: adm, body: { name: 'مدل‌دار', slug: 'pv-var', category: 'faucets', priceUsd: 10, variants: [{ name: 'آزاد', priceUsd: 11 }, { name: 'قفل‌دار', priceUsd: 12, priceLocked: true, price: 5_555_000 }] } })).json
+  assert.equal(a.price, 6_600_000); assert.equal(a.oldPrice, 8_250_000)
+  const snap = async () => (await db.prepare('SELECT id, price, old_price FROM products ORDER BY id').all()).map((r) => `${r.id}:${r.price}:${r.old_price ?? '-'}`).join('|')
+  const before = await snap()
+  // دسترسی
+  assert.equal((await call('GET', '/api/admin/rate/preview?value=310000')).status, 401)
+  assert.equal((await call('GET', '/api/admin/rate/history')).status, 401)
+  // پیش‌نمایش: دقیقاً همان ردیف‌هایی که اعمال خواهد شد (قفل‌ها و بی‌دلارها حذف شده‌اند)
+  const pv = (await call('GET', '/api/admin/rate/preview?value=310000', { token: adm })).json
+  assert.equal(pv.value, 310000); assert.equal(pv.valueBefore, 300000)
+  assert.equal(pv.productsTotal, 2); assert.equal(pv.variantsTotal, 1)
+  assert.equal(pv.productsChanged, 2); assert.equal(pv.variantsChanged, 1)
+  assert.deepEqual(pv.locked, { products: 1, variants: 1 })
+  assert.ok(!pv.rows.some((r) => r.entity === 'product' && (r.id === b.id || r.id === c.id)))
+  assert.ok(!pv.rows.some((r) => r.entity === 'variant' && r.label === 'قفل‌دار'))
+  const rowA = pv.rows.find((r) => r.entity === 'product' && r.id === a.id)
+  assert.deepEqual([rowA.priceBefore, rowA.priceAfter, rowA.oldBefore, rowA.oldAfter, rowA.margin], [6_600_000, 6_820_000, 8_250_000, 8_525_000, 10])
+  // پیش‌نمایش هیچ‌چیزی نمی‌نویسد
+  assert.equal(await snap(), before)
+  // اعمال: تعدادها و قیمت‌ها مو‌به‌مو با پیش‌نمایش یکی است
+  const ap = (await call('PUT', '/api/admin/rate', { token: adm, body: { value: 310000 } })).json.applied
+  assert.ok(ap.historyId)
+  assert.equal(ap.productsChanged, pv.productsChanged); assert.equal(ap.variantsChanged, pv.variantsChanged)
+  assert.equal(ap.productsTotal, pv.productsTotal); assert.equal(ap.variantsTotal, pv.variantsTotal)
+  assert.deepEqual(ap.locked, pv.locked)
+  for (const r of pv.rows) {
+    const table = r.entity === 'product' ? 'products' : 'product_variants'
+    assert.equal(Number((await db.prepare(`SELECT price FROM ${table} WHERE id = ?`).get(r.id)).price), r.priceAfter, `${r.label} باید دقیقاً همان پیش‌نمایش باشد`)
+  }
+  assert.equal(Number((await db.prepare('SELECT price FROM products WHERE id = ?').get(b.id)).price), 9_999_000) // قفل دست‌نخورده
+  assert.equal(Number((await db.prepare('SELECT price FROM products WHERE id = ?').get(c.id)).price), 7_777_000) // تومانی دست‌نخورده
+  assert.equal((await call('GET', '/api/settings')).json.usdRate, 310000)
+  // با همان نرخ، پیش‌نمایش دیگر هیچ تغییری نشان نمی‌دهد
+  const pv2 = (await call('GET', '/api/admin/rate/preview?value=310000', { token: adm })).json
+  assert.equal(pv2.changed, 0); assert.deepEqual(pv2.rows, [])
+})
+
+test('pricing 4.10: invalid rate rejected; outage keeps last good rate and alerts admin', async (t) => {
+  const { getRate, fetchRate, calcPrice } = await import('../src/rate.js')
+  const { call, close, db } = await boot(); t.after(close)
+  const adm = await adminLogin(call)
+  await call('PUT', '/api/admin/rate', { token: adm, body: { value: 300000 } })
+  const p = (await call('POST', '/api/admin/products', { token: adm, body: { name: 'دلاری', slug: 'out-usd', category: 'faucets', priceUsd: 20 } })).json
+  assert.equal(p.price, 6_000_000)
+  const priceNow = async () => Number((await db.prepare('SELECT price FROM products WHERE id = ?').get(p.id)).price)
+  // نرخ نامعتبر نه اعمال می‌شود نه در پیش‌نمایش
+  for (const bad of [999, 200_000_000, 'abc', -5]) {
+    assert.equal((await call('PUT', '/api/admin/rate', { token: adm, body: { value: bad } })).status, 400, `value=${bad}`)
+    assert.equal((await call('GET', `/api/admin/rate/preview?value=${bad}`, { token: adm })).status, 400, `preview value=${bad}`)
+  }
+  assert.equal((await getRate(db)).value, 300000)
+  assert.equal(await priceNow(), 6_000_000)
+  // قطعی سرویس نرخ: سه شکست پیاپی → شمارنده، خطا و هشدار مدیر؛ آخرین نرخ سالم دست‌نخورده می‌ماند
+  const down = async () => { throw new Error('ارتباط قطع است') }
+  for (let i = 1; i <= 3; i++) {
+    const out = await fetchRate(db, down)
+    assert.equal(out.ok, false); assert.equal(out.failStreak, i)
+  }
+  const r = await getRate(db)
+  assert.equal(r.value, 300000); assert.ok(r.error); assert.equal(r.failStreak, 3)
+  assert.equal(await priceNow(), 6_000_000) // بدون محاسبهٔ قیمتِ خراب
+  const st = (await call('GET', '/api/admin/stats', { token: adm })).json
+  assert.equal(st.rateFailStreak, 3)
+  assert.ok(st.rateProblem); assert.match(st.rateProblem, /نرخ/) // پیام هشدار برای داشبورد
+  // ادامهٔ سالم → پاک شدن شمارنده، رفع هشدار و به‌روزرسانی قیمت‌ها
+  const ok = await fetchRate(db, async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ rates: { dollar: 305000 } }) }))
+  assert.deepEqual(ok, { ok: true, value: 305000 })
+  assert.equal((await getRate(db)).failStreak, 0)
+  assert.equal((await call('GET', '/api/admin/stats', { token: adm })).json.rateProblem, null)
+  assert.equal(await priceNow(), calcPrice(20, 305000, 1000, 0))
+})
+
+test('pricing 4.10: manual lock, per-product/variant margin, unlock recalculates, history reasons', async (t) => {
+  const { call, close, db } = await boot(); t.after(close)
+  const adm = await adminLogin(call)
+  await call('PUT', '/api/admin/rate', { token: adm, body: { value: 300000 } })
+  const price = async (slug) => Number((await db.prepare('SELECT price FROM products WHERE slug = ?').get(slug)).price)
+  const vrow = async (id) => db.prepare('SELECT price, price_locked FROM product_variants WHERE id = ?').get(id)
+
+  // سود محصول + ارثِ مدل (NULL) + سود مستقلِ مدل
+  const m = (await call('POST', '/api/admin/products', { token: adm, body: { name: 'سوددار', slug: 'm-margin', category: 'faucets', priceUsd: 10, profitPercent: 5, variants: [{ name: 'ارثی', priceUsd: 10 }, { name: 'مستقل', priceUsd: 10, profitPercent: 20 }] } })).json
+  assert.equal(m.price, 3_150_000)
+  assert.equal(m.variants[0].price, 3_150_000); assert.equal(m.variants[0].profitPercent, undefined) // NULL = ارث
+  assert.equal(m.variants[1].price, 3_600_000); assert.equal(m.variants[1].profitPercent, 20)
+
+  // کالای قفل‌شده (اول آزاد، بعد قفل تا تاریخچهٔ manual و lock ثبت شود)
+  const lk = (await call('POST', '/api/admin/products', { token: adm, body: { name: 'قفلی', slug: 'm-lock', category: 'faucets', priceUsd: 20 } })).json
+  assert.equal(lk.price, 6_000_000)
+  const lockBody = { name: 'قفلی', slug: 'm-lock', category: 'faucets', priceUsd: 20, priceLocked: true, price: 7_777_000 }
+  assert.equal((await call('PUT', `/api/admin/products/${lk.id}`, { token: adm, body: lockBody })).json.price, 7_777_000)
+  const reasonsOf = async (id) => (await db.prepare("SELECT reason FROM price_history WHERE entity = 'product' AND entity_id = ? ORDER BY id").all(id)).map((r) => r.reason)
+  assert.deepEqual(await reasonsOf(lk.id), ['manual', 'lock'])
+
+  // کالای تومانیِ بدون دلار = قفل نیست و با نرخ عوض نمی‌شود
+  await call('POST', '/api/admin/products', { token: adm, body: { name: 'تومانی', slug: 'm-rial', category: 'faucets', price: 5_000_000 } })
+
+  // قفل + دلاری بدون قیمت دستی → ۴۰۰ (هم محصول، هم مدل)
+  assert.equal((await call('POST', '/api/admin/products', { token: adm, body: { name: 'x', slug: 'm-np', category: 'faucets', priceUsd: 20, priceLocked: true } })).status, 400)
+  assert.equal((await call('POST', '/api/admin/products', { token: adm, body: { name: 'x', slug: 'm-npv', category: 'faucets', priceUsd: 20, variants: [{ name: 'm', priceUsd: 10, priceLocked: true }] } })).status, 400)
+
+  // تغییر نرخ: سودها اعمال می‌شوند؛ قفل‌شده‌ها و تومانی‌ها نه
+  await call('PUT', '/api/admin/rate', { token: adm, body: { value: 310000 } })
+  assert.equal(await price('m-margin'), 3_255_000)
+  assert.equal(Number((await vrow(m.variants[0].id)).price), 3_255_000)
+  assert.equal(Number((await vrow(m.variants[1].id)).price), 3_720_000)
+  assert.equal(await price('m-lock'), 7_777_000)
+  assert.equal(await price('m-rial'), 5_000_000)
+  // قفل و سود در نمای عمومی هم دیده می‌شوند
+  const pub = (await call('GET', '/api/products/m-lock')).json
+  assert.equal(pub.priceLocked, true); assert.equal(pub.profitPercent, 0)
+  assert.equal((await call('GET', '/api/products/m-margin')).json.profitPercent, 5)
+
+  // برداشتن قفل → بازمحاسبه از نرخ روز
+  const unl = await call('PUT', `/api/admin/products/${lk.id}`, { token: adm, body: { ...lockBody, priceLocked: false, price: 7_777_000 } })
+  assert.equal(unl.json.price, 6_200_000) // ۲۰ × ۳۱۰٬۰۰۰
+  assert.deepEqual(await reasonsOf(lk.id), ['manual', 'lock', 'manual', 'lock'])
+
+  // مدل قفل‌شده در کالای آزاد
+  const pv = (await call('POST', '/api/admin/products', { token: adm, body: { name: 'چندمدل', slug: 'm-vars', category: 'faucets', priceUsd: 10, variants: [
+    { name: 'قفل‌دار', priceUsd: 10, priceLocked: true, price: 4_444_000 },
+    { name: 'آزاد', priceUsd: 10 },
+  ] } })).json
+  assert.equal(pv.price, 3_100_000)
+  assert.equal(pv.variants[0].price, 4_444_000); assert.equal(pv.variants[0].priceLocked, true)
+  assert.equal(pv.variants[1].price, 3_100_000); assert.equal(pv.variants[1].priceLocked, false)
+
+  // قفلِ سطح محصول: پرچمِ مدلِ آزاد نباید «چسبنده» شود (باگ قبلی: true ذخیره می‌شد)
+  const lockVars = [
+    { id: pv.variants[0].id, name: 'قفل‌دار', priceUsd: 10, priceLocked: true, price: 4_444_000 },
+    { id: pv.variants[1].id, name: 'آزاد', priceUsd: 10, priceLocked: false, price: 3_100_000 },
+  ]
+  const lp = await call('PUT', `/api/admin/products/${pv.id}`, { token: adm, body: { name: 'چندمدل', slug: 'm-vars', category: 'faucets', priceUsd: 10, priceLocked: true, price: 9_999_000, variants: lockVars } })
+  assert.equal(lp.json.price, 9_999_000)
+  assert.equal((await vrow(pv.variants[1].id)).price_locked, false) // مدلِ آزاد قفل نشده باقی می‌ماند
+  assert.equal((await vrow(pv.variants[0].id)).price_locked, true)
+
+  // با قفلِ محصول، هیچ‌کدام از مدل‌ها با نرخ عوض نمی‌شوند
+  await call('PUT', '/api/admin/rate', { token: adm, body: { value: 320000 } })
+  assert.equal(await price('m-vars'), 9_999_000)
+  assert.equal(Number((await vrow(pv.variants[0].id)).price), 4_444_000)
+  assert.equal(Number((await vrow(pv.variants[1].id)).price), 3_100_000)
+  assert.equal(await price('m-margin'), 3_360_000)
+  assert.equal(Number((await vrow(m.variants[0].id)).price), 3_360_000)
+  assert.equal(Number((await vrow(m.variants[1].id)).price), 3_840_000)
+  assert.equal(await price('m-lock'), 6_400_000) // قفل‌اش برداشته شده، دوباره دلاری است
+  assert.equal(await price('m-rial'), 5_000_000)
+
+  // برداشتن قفلِ محصول → مدلِ آزاد دوباره از نرخ روز حساب می‌شود، مدلِ قفل‌شده سر جایش می‌ماند
+  const un = await call('PUT', `/api/admin/products/${pv.id}`, { token: adm, body: { name: 'چندمدل', slug: 'm-vars', category: 'faucets', priceUsd: 10, priceLocked: false, price: 9_999_000, variants: [
+    { id: pv.variants[0].id, name: 'قفل‌دار', priceUsd: 10, priceLocked: true, price: 4_444_000 },
+    { id: pv.variants[1].id, name: 'آزاد', priceUsd: 10, priceLocked: false, price: 3_100_000 },
+  ] } })
+  assert.equal(un.json.price, 3_200_000)
+  assert.equal(un.json.variants[1].price, 3_200_000)
+  assert.equal(un.json.variants[0].price, 4_444_000)
+  await call('PUT', '/api/admin/rate', { token: adm, body: { value: 330000 } })
+  assert.equal(await price('m-vars'), 3_300_000)
+  assert.equal(Number((await vrow(pv.variants[1].id)).price), 3_300_000)
+  assert.equal(Number((await vrow(pv.variants[0].id)).price), 4_444_000)
+})
+
+test('pricing 4.10: history, guarded rollback, orders/invoices/proformas stay immutable', async (t) => {
+  const { call, close, db } = await boot(); t.after(close)
+  const adm = await adminLogin(call)
+  await call('PUT', '/api/admin/rate', { token: adm, body: { value: 300000 } })
+  const p = (await call('POST', '/api/admin/products', { token: adm, body: { name: 'سفارشی', slug: 'r-order', category: 'faucets', priceUsd: 20, stock: 10 } })).json
+  const q = (await call('POST', '/api/admin/products', { token: adm, body: { name: 'پیش‌فاکتوری', slug: 'r-pf', category: 'faucets', priceUsd: 25, stock: 10 } })).json
+  const o = (await call('POST', '/api/orders', { body: { customer, items: [{ productId: p.id, qty: 2 }] } })).json
+  const pf = (await call('POST', '/api/proformas', { body: { customer: { ...customer, company: 'نمونه' }, items: [{ productId: q.id, qty: 1, price: 1 }] } })).json
+  assert.equal(o.total, 12_000_000)
+  // همهٔ اسناد از اسنادِ ذخیره‌شده خوانده می‌شوند؛ بعد از اعمال و بازگردانی نرخ باید «دقیقاً» یکسان بمانند
+  const frozen = async () => ({
+    orderTotal: Number((await db.prepare('SELECT total FROM orders WHERE id = ?').get(o.id)).total),
+    itemPrices: (await db.prepare('SELECT price FROM order_items WHERE order_id = ? ORDER BY id').all(o.id)).map((r) => Number(r.price)),
+    invoice: (await call('GET', `/api/invoices/${o.code}?phone=${customer.phone}`)).json,
+    proforma: (await call('GET', `/api/proformas/${pf.number}?phone=${customer.phone}`)).json,
+  })
+  const before = await frozen()
+  assert.deepEqual(before.itemPrices, [6_000_000])
+
+  // اعمال نرخ + تاریخچه
+  const ap = (await call('PUT', '/api/admin/rate', { token: adm, body: { value: 310000 } })).json.applied
+  assert.ok(ap.historyId); assert.equal(ap.productsChanged, 2)
+  assert.equal(Number((await db.prepare('SELECT price FROM products WHERE id = ?').get(p.id)).price), 6_200_000)
+  const h = (await call('GET', '/api/admin/rate/history', { token: adm })).json
+  assert.equal(h.latestId, ap.historyId)
+  const ev = h.items[0]
+  assert.equal(ev.event, 'manual'); assert.equal(ev.value, 310000); assert.equal(ev.valueBefore, 300000)
+  assert.equal(ev.productsChanged, 2)
+  const d1 = (await call('GET', `/api/admin/rate/history/${ap.historyId}`, { token: adm })).json
+  assert.equal(d1.latest, true)
+  assert.equal(d1.rollback.restorable, 2); assert.equal(d1.rollback.conflicts, 0)
+  assert.equal(d1.rollback.canConfig, true); assert.equal(d1.rollback.possible, true)
+  assert.deepEqual(d1.items.map((x) => x.entity), ['product', 'product'])
+
+  // ویرایش دستیِ q پس از رویداد → بازگردانی نباید دستِ مدیر را خراب کند
+  const qBody = { name: 'پیش‌فاکتوری', slug: 'r-pf', category: 'faucets', priceUsd: 25, stock: 10, priceLocked: true, price: 9_999_000 }
+  assert.equal((await call('PUT', `/api/admin/products/${q.id}`, { token: adm, body: qBody })).json.price, 9_999_000)
+  const d2 = (await call('GET', `/api/admin/rate/history/${ap.historyId}`, { token: adm })).json
+  assert.equal(d2.rollback.restorable, 1); assert.equal(d2.rollback.conflicts, 1)
+  assert.equal(d2.rollback.conflictRows[0].entityId, q.id)
+
+  // بازگردانی: فقط داده‌هایی که هنوز به همان رویداد وصل‌اند برمی‌گردند
+  const rb = (await call('POST', `/api/admin/rate/history/${ap.historyId}/rollback`, { token: adm })).json
+  assert.equal(rb.restored, 1); assert.equal(rb.conflicts, 1)
+  assert.equal(rb.configReverted, true); assert.equal(rb.value, 300000)
+  assert.equal(Number((await db.prepare('SELECT price FROM products WHERE id = ?').get(p.id)).price), 6_000_000) // برگشت
+  assert.equal(Number((await db.prepare('SELECT price FROM products WHERE id = ?').get(q.id)).price), 9_999_000) // دست‌نخورده
+  assert.equal((await call('GET', '/api/admin/rate', { token: adm })).json.value, 300000)
+  assert.deepEqual(await frozen(), before) // سفارش، فاکتور و پیش‌فاکتور دست‌نخورده
+
+  // رویداد بازگردانی در تاریخچه ثبت شد
+  const h2 = (await call('GET', '/api/admin/rate/history', { token: adm })).json
+  assert.equal(h2.latestId, rb.historyId); assert.equal(h2.items[0].event, 'rollback')
+  // رویدادِ غیرآخر قابل بازگردانی نیست
+  assert.equal((await call('POST', `/api/admin/rate/history/${ap.historyId}/rollback`, { token: adm })).status, 409)
+  assert.equal((await call('GET', `/api/admin/rate/history/${ap.historyId}`, { token: adm })).json.latest, false)
+  // بازگردانیِ بازگردانی (آخرین رویداد)
+  const rb2 = (await call('POST', `/api/admin/rate/history/${rb.historyId}/rollback`, { token: adm })).json
+  assert.equal(rb2.restored, 1); assert.equal(rb2.configReverted, true); assert.equal(rb2.value, 310000)
+  assert.equal(Number((await db.prepare('SELECT price FROM products WHERE id = ?').get(p.id)).price), 6_200_000)
+  assert.equal(Number((await db.prepare('SELECT price FROM products WHERE id = ?').get(q.id)).price), 9_999_000)
+  assert.equal((await call('GET', '/api/admin/rate', { token: adm })).json.value, 310000)
+  assert.deepEqual(await frozen(), before)
+})
+
+test('pricing 4.10: duplicate applies are idempotent; concurrent applies serialize safely', async (t) => {
+  const { applyRate, getRate, calcPrice } = await import('../src/rate.js')
+  const { call, close, db } = await boot(); t.after(close)
+  const adm = await adminLogin(call)
+  await call('PUT', '/api/admin/rate', { token: adm, body: { value: 300000 } })
+  const p = (await call('POST', '/api/admin/products', { token: adm, body: { name: 'کارآمد', slug: 'dup-usd', category: 'faucets', priceUsd: 20 } })).json
+  const hcount = async () => Number((await db.prepare('SELECT COUNT(*) n FROM rate_history').get()).n)
+
+  // درخواست تکراری با مقدار یکسان → بدون تاریخچهٔ جدید و بدون تغییر
+  const c0 = await hcount()
+  const dup = (await call('PUT', '/api/admin/rate', { token: adm, body: { value: 300000 } })).json.applied
+  assert.equal(dup.changed, false); assert.equal(dup.historyId, null)
+  assert.equal(await hcount(), c0)
+
+  // دو اعمال هم‌زمان با نرخ‌های متفاوت → قفل مشورتی تراکنشی هر دو را کامل و پشت‌سرهم اجرا می‌کند
+  const [r1, r2] = await Promise.all([
+    applyRate(db, 320000, { event: 'manual', source: 'تست' }),
+    applyRate(db, 330000, { event: 'manual', source: 'تست' }),
+  ])
+  assert.ok(r1.historyId && r2.historyId)
+  assert.equal(await hcount(), c0 + 2)
+  const fin = await getRate(db)
+  assert.ok([320000, 330000].includes(fin.value))
+  // قیمت دقیقاً با آخرین نرخِ اعمال‌شده یکی است؛ نیمه‌کاره نمی‌ماند
+  assert.equal(Number((await db.prepare('SELECT price FROM products WHERE id = ?').get(p.id)).price), calcPrice(20, fin.value, fin.step, 0))
+
+  // دو درخواست تکراریِ هم‌زمان با مقدار واحد → هیچ تاریخچهٔ تکراری
+  const c1 = await hcount()
+  const [d1, d2] = await Promise.all([
+    applyRate(db, fin.value, { event: 'manual' }),
+    applyRate(db, fin.value, { event: 'manual' }),
+  ])
+  assert.equal(d1.changed, false); assert.equal(d2.changed, false)
+  assert.equal(await hcount(), c1)
+})
+
+test('pricing 4.10: CSV/XLSX import honors priceLocked and profitPercent columns', async (t) => {
+  const { call, close } = await boot(); t.after(close)
+  const adm = await adminLogin(call)
+  await call('PUT', '/api/admin/rate', { token: adm, body: { value: 300000 } })
+  const imp = (rows) => call('POST', '/api/admin/products/import', { token: adm, body: { rows } })
+  const get = async (slug) => (await call('GET', `/api/products/${slug}`)).json
+  const r1 = (await imp([
+    { name: 'قفل اکسل', slug: 'csv-lock', category: 'faucets', priceUsd: '20', priceLocked: 'true', profitPercent: '15', price: '7770000' },
+    { name: 'سود اکسل', slug: 'csv-margin', category: 'faucets', priceUsd: '10', profitPercent: '10' },
+  ])).json
+  assert.equal(r1.created, 2); assert.deepEqual(r1.errors, [])
+  const locked = await get('csv-lock')
+  assert.equal(locked.price, 7_770_000); assert.equal(locked.priceLocked, true); assert.equal(locked.profitPercent, 15)
+  const marg = await get('csv-margin')
+  assert.equal(marg.price, 3_300_000); assert.equal(marg.profitPercent, 10); assert.equal(marg.priceLocked, false)
+
+  await call('PUT', '/api/admin/rate', { token: adm, body: { value: 310000 } })
+  assert.equal((await get('csv-lock')).price, 7_770_000) // قفل ماند
+  assert.equal((await get('csv-margin')).price, 3_410_000) // ۱۰ × ۳۱۰٬۰۰۰ × ۱٫۱
+
+  // به‌روزرسانی از طریق ورود: سود جدید اعمال می‌شود
+  const r2 = (await imp([{ name: 'سود اکسل', slug: 'csv-margin', category: 'faucets', priceUsd: '10', profitPercent: '20' }])).json
+  assert.equal(r2.updated, 1); assert.deepEqual(r2.errors, [])
+  assert.equal((await get('csv-margin')).price, 3_720_000) // ۱۰ × ۳۱۰٬۰۰۰ × ۱٫۲
+})

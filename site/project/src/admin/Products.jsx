@@ -3,7 +3,7 @@ import { api, assetUrl } from '../api/client.js'
 import { csvToProducts, toCsv, download, PRODUCT_COLUMNS } from './csv.js'
 import { btn, fa, Field, Input, Select, Textarea, Check, Modal, Table, Pill, ImageField } from './kit.jsx'
 
-const blank = { name: '', slug: '', category: '', brand: '', price: '', oldPrice: '', priceUsd: '', oldPriceUsd: '', inStock: true, isMock: false, short: '', description: '', sku: '', stock: '', images: [], specs: [], variants: [] }
+const blank = { name: '', slug: '', category: '', brand: '', price: '', oldPrice: '', priceUsd: '', oldPriceUsd: '', inStock: true, isMock: false, short: '', description: '', sku: '', stock: '', images: [], specs: [], variants: [], priceLocked: false, profitPercent: 0 }
 const PAGE = 50
 
 // ویرایش سریع موجودی از لیست (بدون باز کردن فرم). خالی = موجودی عددی پیگیری نمی‌شود.
@@ -55,7 +55,7 @@ export default function Products({ token, toast, onChanged }) {
     } catch (e) { toast(e.message, true); setItems([]) }
   }, [toast])
   useEffect(() => { load(); api('/api/settings').then((s) => { setRate(s.usdRate || 0); setLowTh(s.lowStockThreshold ?? 5) }).catch(() => {}) }, [load])
-  const tom = (usd) => (usd !== '' && rate ? Math.round((Number(usd) * rate) / 1000) * 1000 : null)
+  const tom = (usd, margin = 0) => (usd !== '' && rate ? Math.round((Number(usd) * rate * (1 + (Number(margin) || 0) / 100)) / 1000) * 1000 : null)
 
   const isLow = useCallback((s) => s != null && lowTh > 0 && s > 0 && s <= lowTh, [lowTh])
   const lowItem = useCallback((p) => (p.variants?.length ? p.variants.some((x) => isLow(x.stock)) : isLow(p.stock)), [isLow])
@@ -68,8 +68,14 @@ export default function Products({ token, toast, onChanged }) {
   const save = async (e) => {
     e.preventDefault(); setBusy(true); setErrs({})
     const f = edit.form
-    const body = { name: f.name, slug: f.slug, category: f.category, brand: f.brand, price: Number(f.price), oldPrice: f.oldPrice === '' ? null : Number(f.oldPrice), priceUsd: f.priceUsd === '' ? null : Number(f.priceUsd), oldPriceUsd: f.oldPriceUsd === '' ? null : Number(f.oldPriceUsd), inStock: f.inStock, isMock: f.isMock, short: f.short, description: f.description, sku: f.sku, stock: f.stock === '' || f.variants.length ? null : Number(f.stock), images: f.images.filter(Boolean),
-      specs: f.specs.filter((s) => s[0] || s[1]), variants: f.variants.filter((v) => v.name).map((v) => ({ id: v.id, stock: v.stock === '' || v.stock == null ? null : Number(v.stock), name: v.name, price: Number(v.price), priceUsd: f.priceUsd === '' || v.priceUsd === '' || v.priceUsd == null ? null : Number(v.priceUsd), inStock: v.inStock !== false })) }
+    // با «قفل قیمت دستی»، قیمت تومانی باید دستی وارد شود؛ null می‌فرستیم تا پیام روشنِ سرور برگردد.
+    const lockNeedsManual = (locked, usd, manual) => locked && usd !== '' && usd != null && (manual === '' || manual == null)
+    const body = { name: f.name, slug: f.slug, category: f.category, brand: f.brand, price: lockNeedsManual(!!f.priceLocked, f.priceUsd, f.price) ? null : Number(f.price), oldPrice: f.oldPrice === '' ? null : Number(f.oldPrice), priceUsd: f.priceUsd === '' ? null : Number(f.priceUsd), oldPriceUsd: f.oldPriceUsd === '' ? null : Number(f.oldPriceUsd), inStock: f.inStock, isMock: f.isMock, short: f.short, description: f.description, sku: f.sku, stock: f.stock === '' || f.variants.length ? null : Number(f.stock), images: f.images.filter(Boolean),
+      priceLocked: !!f.priceLocked, profitPercent: Number(f.profitPercent) || 0,
+      specs: f.specs.filter((s) => s[0] || s[1]), variants: f.variants.filter((v) => v.name).map((v) => {
+        const vUsd = f.priceUsd === '' || v.priceUsd === '' || v.priceUsd == null ? '' : v.priceUsd
+        return { id: v.id, stock: v.stock === '' || v.stock == null ? null : Number(v.stock), name: v.name, price: lockNeedsManual(!!f.priceLocked || !!v.priceLocked, vUsd, v.price) ? null : Number(v.price), priceUsd: vUsd === '' ? null : Number(vUsd), inStock: v.inStock !== false, priceLocked: !!v.priceLocked, profitPercent: v.profitPercent === '' || v.profitPercent == null ? null : Number(v.profitPercent) }
+      }) }
     try {
       await api(edit.id ? `/api/admin/products/${edit.id}` : '/api/admin/products', { method: edit.id ? 'PUT' : 'POST', token, body })
       toast('محصول ذخیره شد.'); setEdit(null); await load(); onChanged?.()
@@ -126,7 +132,7 @@ export default function Products({ token, toast, onChanged }) {
             <tr key={p.id}>
               <td>{p.image ? <img src={assetUrl(p.image)} alt="" className="size-10 rounded object-cover" /> : <span className="block size-10 rounded bg-snow" />}</td>
               <td className="max-w-[240px]"><div className="truncate font-medium">{p.name}</div><div dir="ltr" className="truncate text-start text-[11px] text-subtle">{p.slug}</div></td>
-              <td>{p.category}</td><td>{p.brand || '—'}</td><td>{fa(p.price)}{p.priceUsd != null && <div className="text-[11px] text-subtle" dir="ltr">${p.priceUsd}</div>}</td>
+              <td>{p.category}</td><td>{p.brand || '—'}</td><td>{fa(p.price)}{p.priceUsd != null && <div className="text-[11px] text-subtle" dir="ltr">${p.priceUsd}</div>}{p.priceLocked && <div className="text-[11px] font-medium text-gold">قفل قیمت دستی</div>}</td>
               <td>{p.variants?.length
                 ? <button type="button" className="text-[12px] text-primary underline" onClick={() => open(p)} title="موجودی هر مدل را در فرم ویرایش ثبت کنید">{p.variants.map((x) => (x.stock == null ? '∞' : fa(x.stock))).join(' / ')}</button>
                 : <QuickStock p={p} token={token} toast={toast} onSaved={(u) => { setItems((list) => list.map((x) => (x.id === u.id ? u : x))); onChanged?.() }} />}</td>
@@ -152,13 +158,15 @@ export default function Products({ token, toast, onChanged }) {
             <Field label="برند" error={errs.brand} hint="برند جدید خودکار ساخته می‌شود.">
               <Input list="brand-list" value={edit.form.brand} onChange={(e) => set('brand', e.target.value)} /><datalist id="brand-list">{brands.map((b) => <option key={b} value={b} />)}</datalist>
             </Field>
-            <Field label="قیمت دلاری (اختیاری)" error={errs.priceUsd} hint={edit.form.priceUsd !== '' ? (rate ? `با نرخ ${fa(rate)} → ${fa(tom(edit.form.priceUsd))} تومان؛ با تغییر نرخ خودکار عوض می‌شود.` : 'ابتدا در «نرخ دلار» نرخ را ثبت کنید.') : 'اگر پر شود، قیمت تومانی از روی نرخ دلار محاسبه می‌شود.'}><Input type="number" min="0" step="any" dir="ltr" value={edit.form.priceUsd} onChange={(e) => set('priceUsd', e.target.value)} /></Field>
+            <Field label="قیمت دلاری (اختیاری)" error={errs.priceUsd} hint={edit.form.priceUsd !== '' ? (edit.form.priceLocked ? 'قفل قیمت دستی فعال است؛ قیمت تومانی دستی اعمال می‌شود و با تغییر نرخ عوض نمی‌شود.' : rate ? `با نرخ ${fa(rate)} و سود ${fa(Number(edit.form.profitPercent) || 0)}٪ → ${fa(tom(edit.form.priceUsd, edit.form.profitPercent))} تومان؛ با تغییر نرخ خودکار عوض می‌شود.` : 'ابتدا در «نرخ دلار» نرخ را ثبت کنید.') : 'اگر پر شود، قیمت تومانی از روی نرخ دلار محاسبه می‌شود.'}><Input type="number" min="0" step="any" dir="ltr" value={edit.form.priceUsd} onChange={(e) => set('priceUsd', e.target.value)} /></Field>
             <Field label="قیمت دلاری قبل از تخفیف" error={errs.oldPriceUsd} hint={edit.form.priceUsd === '' ? 'فقط همراه قیمت دلاری' : 'خالی = بدون تخفیف'}><Input type="number" min="0" step="any" dir="ltr" disabled={edit.form.priceUsd === ''} value={edit.form.oldPriceUsd} onChange={(e) => set('oldPriceUsd', e.target.value)} /></Field>
-            <Field label="قیمت (تومان)" error={errs.price} hint={edit.form.priceUsd !== '' ? 'از روی قیمت دلاری محاسبه می‌شود.' : undefined}><Input type="number" min="0" disabled={edit.form.priceUsd !== ''} value={edit.form.priceUsd !== '' ? (tom(edit.form.priceUsd) ?? '') : edit.form.price} onChange={(e) => set('price', e.target.value)} /></Field>
-            <Field label="قیمت قبل از تخفیف (تومان)" error={errs.oldPrice} hint="خالی = بدون تخفیف"><Input type="number" min="0" disabled={edit.form.priceUsd !== ''} value={edit.form.priceUsd !== '' ? (edit.form.oldPriceUsd !== '' ? (tom(edit.form.oldPriceUsd) ?? '') : '') : edit.form.oldPrice} onChange={(e) => set('oldPrice', e.target.value)} /></Field>
+            <Field label="حاشیه سود (٪)" error={errs.profitPercent} hint="قیمت = دلاری × نرخ × (۱ + سود/۱۰۰). صفر = بدون حاشیه. مدل‌ها می‌توانند سود متفاوتی داشته باشند."><Input type="number" min="0" max="1000" step="any" dir="ltr" value={edit.form.profitPercent} onChange={(e) => set('profitPercent', e.target.value)} /></Field>
+            <Field label="قیمت (تومان)" error={errs.price} hint={edit.form.priceLocked && edit.form.priceUsd !== '' ? 'قفل قیمت دستی: همین قیمت دستی اعمال می‌شود.' : edit.form.priceUsd !== '' ? 'از روی قیمت دلاری و حاشیه سود محاسبه می‌شود.' : undefined}><Input type="number" min="0" disabled={edit.form.priceUsd !== '' && !edit.form.priceLocked} value={edit.form.priceUsd !== '' && !edit.form.priceLocked ? (tom(edit.form.priceUsd, edit.form.profitPercent) ?? '') : edit.form.price} onChange={(e) => set('price', e.target.value)} /></Field>
+            <Field label="قیمت قبل از تخفیف (تومان)" error={errs.oldPrice} hint="خالی = بدون تخفیف"><Input type="number" min="0" disabled={edit.form.priceUsd !== '' && !edit.form.priceLocked} value={edit.form.priceUsd !== '' && !edit.form.priceLocked ? (edit.form.oldPriceUsd !== '' ? (tom(edit.form.oldPriceUsd, edit.form.profitPercent) ?? '') : '') : edit.form.oldPrice} onChange={(e) => set('oldPrice', e.target.value)} /></Field>
             <Field label="موجودی (تعداد)" error={errs.stock} hint={edit.form.variants.length ? 'کالای چندمدلی: موجودی را برای هر مدل در بخش «مدل‌ها» وارد کنید.' : `خالی = فقط «موجود/ناموجود». عدد = موجودی دقیق؛ با هر سفارش کم می‌شود، در ۰ ناموجود می‌شود و وقتی به ${fa(lowTh)} یا کمتر برسد در سایت «تنها X عدد در انبار باقی مانده» نمایش داده می‌شود.`}><Input type="number" min="0" disabled={edit.form.variants.length > 0} value={edit.form.variants.length ? '' : edit.form.stock} onChange={(e) => set('stock', e.target.value)} /></Field>
             <Field label="کد محصول (SKU)" error={errs.sku}><Input dir="ltr" value={edit.form.sku} onChange={(e) => set('sku', e.target.value)} /></Field>
-            <div className="flex flex-wrap items-center gap-5 sm:col-span-2"><Check label="موجود" checked={edit.form.variants.length ? edit.form.variants.some((x) => (x.stock === '' || x.stock == null ? x.inStock !== false : Number(x.stock) > 0)) : edit.form.stock !== '' ? Number(edit.form.stock) > 0 : edit.form.inStock} disabled={edit.form.stock !== '' || edit.form.variants.length > 0} onChange={(e) => set('inStock', e.target.checked)} /><Check label="نمایشی (فیک)" checked={edit.form.isMock} onChange={(e) => set('isMock', e.target.checked)} /></div>
+            <div className="flex flex-wrap items-center gap-5 sm:col-span-2"><Check label="موجود" checked={edit.form.variants.length ? edit.form.variants.some((x) => (x.stock === '' || x.stock == null ? x.inStock !== false : Number(x.stock) > 0)) : edit.form.stock !== '' ? Number(edit.form.stock) > 0 : edit.form.inStock} disabled={edit.form.stock !== '' || edit.form.variants.length > 0} onChange={(e) => set('inStock', e.target.checked)} /><Check label="نمایشی (فیک)" checked={edit.form.isMock} onChange={(e) => set('isMock', e.target.checked)} /><Check label="قفل قیمت دستی" checked={!!edit.form.priceLocked} onChange={(e) => set('priceLocked', e.target.checked)} /></div>
+            {edit.form.priceLocked && <p className="sm:col-span-2 rounded-md bg-gold/20 p-2.5 text-[12px] leading-6">قفل قیمت دستی فعال است: این محصول و مدل‌هایش با تغییر نرخ دلار عوض نمی‌شوند و قیمت تومانی را خودتان کنترل می‌کنید. با برداشتن قفل، قیمت دوباره از نرخ روز و حاشیه سود محاسبه می‌شود.</p>}
             <Field label="توضیح کوتاه" error={errs.short} className="sm:col-span-2"><Textarea value={edit.form.short} onChange={(e) => set('short', e.target.value)} /></Field>
             <Field label="توضیحات کامل (هر پاراگراف در یک خط)" error={errs.description} className="sm:col-span-2"><Textarea rows={6} value={edit.form.description} onChange={(e) => set('description', e.target.value)} /></Field>
             <fieldset className="sm:col-span-2"><legend className="mb-1 text-[12px] font-medium text-muted">تصاویر محصول (اولین تصویر = تصویر اصلی؛ حداکثر ۸)</legend>
@@ -181,15 +189,18 @@ export default function Products({ token, toast, onChanged }) {
             </fieldset>
             <fieldset className="sm:col-span-2"><legend className="mb-1 text-[12px] font-medium text-muted">مدل‌ها (گونه‌ها)</legend>
               {edit.form.variants.map((v, i) => (
-                <div key={i} className="mb-1.5 flex items-center gap-2">
+                <div key={i} className="mb-1.5 flex flex-wrap items-center gap-2">
                   <Input aria-label="نام مدل" placeholder="نام مدل" value={v.name} onChange={(e) => rowSet('variants', i, { name: e.target.value })} />
-                  {edit.form.priceUsd !== '' ? <Input aria-label="قیمت دلاری مدل" type="number" min="0" step="any" dir="ltr" placeholder="قیمت دلاری" value={v.priceUsd ?? ''} onChange={(e) => rowSet('variants', i, { priceUsd: e.target.value })} className="w-36" />
+                  {edit.form.priceUsd !== '' && !(edit.form.priceLocked || v.priceLocked)
+                    ? <Input aria-label="قیمت دلاری مدل" type="number" min="0" step="any" dir="ltr" placeholder="قیمت دلاری" value={v.priceUsd ?? ''} onChange={(e) => rowSet('variants', i, { priceUsd: e.target.value })} className="w-36" />
                     : <Input aria-label="قیمت مدل" type="number" min="0" placeholder="قیمت" value={v.price} onChange={(e) => rowSet('variants', i, { price: e.target.value })} className="w-36" />}
+                  <Input aria-label={`حاشیه سود مدل ${i + 1}`} type="number" min="0" max="1000" step="any" dir="ltr" placeholder="سود ٪" title="خالی = ارث از حاشیه سود محصول" value={v.profitPercent ?? ''} onChange={(e) => rowSet('variants', i, { profitPercent: e.target.value })} className="w-20" />
                   <Input aria-label="موجودی مدل" type="number" min="0" placeholder="موجودی (نامحدود)" value={v.stock ?? ''} onChange={(e) => rowSet('variants', i, { stock: e.target.value })} className="w-32" />
                   <Check label="موجود" checked={v.stock !== '' && v.stock != null ? Number(v.stock) > 0 : v.inStock !== false} disabled={v.stock !== '' && v.stock != null} onChange={(e) => rowSet('variants', i, { inStock: e.target.checked })} />
+                  <Check label="قفل قیمت" checked={!!v.priceLocked} onChange={(e) => rowSet('variants', i, { priceLocked: e.target.checked })} />
                   <button type="button" className={btn.danger} aria-label="حذف مدل" onClick={() => set('variants', edit.form.variants.filter((_, j) => j !== i))}>✕</button>
                 </div>))}
-              <button type="button" className={btn.ghost} onClick={() => set('variants', [...edit.form.variants, { name: '', price: edit.form.price, priceUsd: edit.form.priceUsd, inStock: true, stock: '' }])}>+ مدل</button>
+              <button type="button" className={btn.ghost} onClick={() => set('variants', [...edit.form.variants, { name: '', price: edit.form.price, priceUsd: edit.form.priceUsd, inStock: true, stock: '', priceLocked: false, profitPercent: null }])}>+ مدل</button>
             </fieldset>
             <div className="flex justify-end gap-2 sm:col-span-2"><button type="button" className={btn.ghost} onClick={() => setEdit(null)}>انصراف</button><button type="submit" className={btn.primary} disabled={busy}>{busy ? 'در حال ذخیره…' : 'ذخیره'}</button></div>
           </form>
