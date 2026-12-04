@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { api, assetUrl } from '../api/client.js'
-import { csvToProducts, toCsv, download, PRODUCT_COLUMNS } from './csv.js'
+import { api, assetUrl, postFile, downloadFile } from '../api/client.js'
+import { toCsv, download, PRODUCT_COLUMNS } from './csv.js'
 import { btn, fa, Field, Input, Select, Textarea, Check, Modal, Table, Pill, ImageField } from './kit.jsx'
 
 const blank = { name: '', slug: '', category: '', brand: '', price: '', oldPrice: '', priceUsd: '', oldPriceUsd: '', inStock: true, isMock: false, short: '', description: '', sku: '', stock: '', images: [], specs: [], variants: [], priceLocked: false, profitPercent: 0 }
@@ -39,8 +39,11 @@ export default function Products({ token, toast, onChanged }) {
   const [lowTh, setLowTh] = useState(5)
   const [sf, setSf] = useState('') // فیلتر موجودی: '' | low | out
   const [page, setPage] = useState(0)
-  const [imp, setImp] = useState(null) // نتیجهٔ ورود CSV
+  const [imp, setImp] = useState(null) // نتیجهٔ ورود CSV/اکسل
   const [impBusy, setImpBusy] = useState(false)
+  const [impPrev, setImpPrev] = useState(null) // پیش‌نمایش ورود: {rows, prev} — قبل از اعمال، هیچ‌چیزی نوشته نشده
+  const [sel, setSel] = useState(() => new Set()) // انتخاب چندمحصولی برای ویرایش گروهی
+  const [bulk, setBulk] = useState(null) // {form:{...}, prev:null|نتیجه dryRun}
 
   const load = useCallback(async () => {
     try {
@@ -85,25 +88,76 @@ export default function Products({ token, toast, onChanged }) {
     if (!window.confirm(`«${p.name}» حذف شود؟`)) return
     try { await api(`/api/admin/products/${p.id}`, { method: 'DELETE', token }); toast('حذف شد.'); await load(); onChanged?.() } catch (x) { toast(x.message, true) }
   }
-  // ورود گروهی از CSV (بر اساس نامک به‌روزرسانی یا ساخته می‌شود) و خروجی CSV
+  // ورود گروهی از CSV یا اکسل (کارت ۴.۳): فایل خام به سرور می‌رود، سرستون‌ها نگاشت و
+  // «پیش‌نمایش» (dryRun) ساخته می‌شود؛ هیچ داده‌ای تا تأیید شما نوشته نمی‌شود.
   const importFile = async (e) => {
     const file = e.target.files?.[0]; e.target.value = ''
     if (!file) return
-    setImpBusy(true); setImp(null)
+    setImpBusy(true); setImp(null); setImpPrev(null)
     try {
-      const rows = csvToProducts(await file.text())
-      if (!rows.length) throw new Error('ردیفی در فایل پیدا نشد. ردیف اول باید عنوان ستون‌ها باشد (نمونهٔ CSV را دانلود کنید).')
-      const sum = { created: 0, updated: 0, errors: [] }
-      for (let i = 0; i < rows.length; i += 25) {
-        const r = await api('/api/admin/products/import', { method: 'POST', token, body: { rows: rows.slice(i, i + 25) } })
-        sum.created += r.created; sum.updated += r.updated
-        sum.errors.push(...r.errors.map((x) => ({ row: x.row + i + 1, error: x.error }))) // +1: ردیف عنوان
-      }
-      setImp(sum); await load(); onChanged?.()
+      const parsed = await postFile('/api/admin/products/import/parse', file, token)
+      if (!parsed.rows.length) throw new Error('ردیفی در فایل پیدا نشد. ردیف اول باید عنوان ستون‌ها باشد (نمونه را دانلود کنید).')
+      const prev = await api('/api/admin/products/import', { method: 'POST', token, body: { rows: parsed.rows, dryRun: true } })
+      setImpPrev({ file: file.name, rows: parsed.rows, prev })
+    } catch (x) { toast(x.message, true) } finally { setImpBusy(false) }
+  }
+  // اعمال ورود پس از تأیید پیش‌نمایش (همان ردیف‌ها؛ دوباره از سرور سنجیده می‌شود)
+  const importApply = async () => {
+    if (!impPrev) return
+    setImpBusy(true)
+    try {
+      const r = await api('/api/admin/products/import', { method: 'POST', token, body: { rows: impPrev.rows } })
+      setImpPrev(null); setImp(r); await load(); onChanged?.()
     } catch (x) { toast(x.message, true) } finally { setImpBusy(false) }
   }
   const exportCsv = () => download('products.csv', toCsv([PRODUCT_COLUMNS, ...(items || []).map((p) => PRODUCT_COLUMNS.map((k) => (k === 'images' ? (p.images || []).join('|') : k === 'category' ? p.category : k === 'inStock' ? (p.inStock ? '1' : '0') : p[k] ?? '')))]))
+  const exportXlsx = async () => {
+    setImpBusy(true)
+    try { await downloadFile('/api/admin/products/export.xlsx', token, 'products.xlsx') } catch (x) { toast(x.message, true) } finally { setImpBusy(false) }
+  }
   const sampleCsv = () => download('products-sample.csv', toCsv([PRODUCT_COLUMNS, ['شیر روشویی نمونه', 'sample-faucet-1', cats[0]?.slug || 'faucets', 'Zarsham', '2450000', '2900000', '', '10', 'SKU-001', 'توضیح کوتاه', 'توضیح کامل محصول', '/uploads/xxxx.png|/uploads/yyyy.png', '1']]))
+
+  // ویرایش گروهی (کارت ۴.۳): انتخاب چندمحصولی + پیش‌نمایش dryRun، سپس اعمال
+  const toggleSel = (id) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
+  const pageIds = () => shown.slice(page * PAGE, (page + 1) * PAGE).map((p) => p.id)
+  const togglePageSel = () => setSel((s) => {
+    const n = new Set(s); const ids = pageIds()
+    const all = ids.length > 0 && ids.every((id) => n.has(id))
+    ids.forEach((id) => (all ? n.delete(id) : n.add(id)))
+    return n
+  })
+  const bulkBlank = { category: '', brand: '', inStock: '', priceMode: '', priceValue: '' }
+  const openBulk = () => setBulk({ form: { ...bulkBlank }, prev: null })
+  const bulkSet = (k, val) => setBulk((s) => ({ ...s, form: { ...s.form, [k]: val }, prev: null }))
+  const bulkPreview = async () => {
+    const f = bulk.form
+    const changes = {}
+    if (f.category) changes.category = f.category
+    if (f.brand.trim()) changes.brand = f.brand.trim()
+    if (f.inStock !== '') changes.inStock = f.inStock === '1'
+    if (f.priceMode) { changes.priceMode = f.priceMode; changes.priceValue = Number(f.priceValue) }
+    if (!Object.keys(changes).length) { toast('هیچ تغییری انتخاب نشده است.', true); return }
+    setImpBusy(true)
+    try {
+      const prev = await api('/api/admin/products/bulk-edit', { method: 'POST', token, body: { ids: [...sel], changes, dryRun: true } })
+      setBulk((s) => ({ ...s, prev }))
+    } catch (x) { toast(x.message, true) } finally { setImpBusy(false) }
+  }
+  const bulkApply = async () => {
+    const f = bulk.form
+    const changes = {}
+    if (f.category) changes.category = f.category
+    if (f.brand.trim()) changes.brand = f.brand.trim()
+    if (f.inStock !== '') changes.inStock = f.inStock === '1'
+    if (f.priceMode) { changes.priceMode = f.priceMode; changes.priceValue = Number(f.priceValue) }
+    setImpBusy(true)
+    try {
+      const r = await api('/api/admin/products/bulk-edit', { method: 'POST', token, body: { ids: [...sel], changes } })
+      setBulk(null); setSel(new Set())
+      toast(`ویرایش گروهی اعمال شد: ${fa(r.changed)} تغییر، ${fa(r.unchanged)} بدون تغییر، ${fa(r.lockedSkipped)} قفل‌شده رد شد.`)
+      await load(); onChanged?.()
+    } catch (x) { toast(x.message, true) } finally { setImpBusy(false) }
+  }
   const rowSet = (list, i, patch) => set(list, edit.form[list].map((r, j) => (j === i ? (Array.isArray(r) ? patch : { ...r, ...patch }) : r)))
 
   return (
@@ -113,23 +167,36 @@ export default function Products({ token, toast, onChanged }) {
         <div className="flex gap-2">
           <Input aria-label="جست‌وجوی محصول" placeholder="جست‌وجو…" value={q} onChange={(e) => setQ(e.target.value)} className="w-48" />
           <Select aria-label="فیلتر موجودی" value={sf} onChange={(e) => setSf(e.target.value)} className="!h-9 w-40"><option value="">همهٔ کالاها</option><option value="low">کم‌موجودی{lowTh > 0 ? ` (≤ ${fa(lowTh)})` : ''}</option><option value="out">ناموجود</option></Select>
-          <label className={`${btn.ghost} h-9 cursor-pointer`}>{impBusy ? 'در حال ورود…' : 'ورود از CSV'}<input type="file" accept=".csv,text/csv" className="sr-only" onChange={importFile} disabled={impBusy} /></label>
-          <button type="button" className={`${btn.ghost} h-9`} onClick={exportCsv}>خروجی CSV</button>
+          <label className={`${btn.ghost} h-9 cursor-pointer`}>{impBusy ? 'در حال ورود…' : 'ورود CSV/اکسل'}<input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" onChange={importFile} disabled={impBusy} /></label>
+          <button type="button" className={`${btn.ghost} h-9`} onClick={exportCsv} title="خروجی CSV">خروجی CSV</button>
+          <button type="button" className={`${btn.ghost} h-9`} onClick={exportXlsx} disabled={impBusy} title="خروجی اکسل (.xlsx)">خروجی اکسل</button>
+          <button type="button" className={`${btn.ghost} h-9`} onClick={openBulk} disabled={!sel.size}>ویرایش گروهی{sel.size > 0 ? ` (${fa(sel.size)})` : ''}</button>
           <button type="button" className={btn.primary} onClick={() => open(null)}>+ محصول جدید</button>
         </div>
       </div>
       {imp && (
         <div role="status" className="mb-3 rounded-md bg-gold/20 p-3 text-[12px] leading-6">
-          ورود CSV انجام شد: <b>{fa(imp.created)}</b> محصول جدید، <b>{fa(imp.updated)}</b> به‌روزرسانی{imp.errors.length > 0 && <>، <b className="text-primary">{fa(imp.errors.length)}</b> ردیف با خطا</>}.
+          ورود انجام شد: <b>{fa(imp.created)}</b> محصول جدید، <b>{fa(imp.updated)}</b> به‌روزرسانی{imp.errors.length > 0 && <>، <b className="text-primary">{fa(imp.errors.length)}</b> ردیف با خطا</>}.
           {imp.errors.length > 0 && <ul className="mt-1 list-disc ps-5 text-primary">{imp.errors.slice(0, 20).map((x, i) => <li key={i}>ردیف {fa(x.row)}: {x.error}</li>)}</ul>}
           <button type="button" className="ms-2 text-primary underline" onClick={() => setImp(null)}>بستن</button>
           <p className="mt-1 text-muted">ستون‌ها: {PRODUCT_COLUMNS.join('، ')} — <button type="button" className="text-primary underline" onClick={sampleCsv}>دانلود نمونهٔ CSV</button>. تصاویر چندگانه را با | جدا کنید؛ دسته را با نامک یا نام فارسی بنویسید.</p>
         </div>
       )}
+      {items !== null && shown.length > 0 && (
+        <div role="status" className={`mb-3 flex flex-wrap items-center gap-3 rounded-md p-3 text-[12px] ${sel.size ? 'bg-blue-100 text-blue-800' : 'bg-snow text-muted'}`}>
+          <button type="button" className="text-primary underline" onClick={togglePageSel}>انتخاب/لغو انتخاب صفحهٔ فعلی</button>
+          {sel.size > 0 && <>
+            <span><b>{fa(sel.size)}</b> محصول انتخاب شده.</span>
+            <button type="button" className="text-primary underline" onClick={openBulk}>ویرایش گروهی…</button>
+            <button type="button" className="text-muted underline" onClick={() => setSel(new Set())}>لغو انتخاب</button>
+          </>}
+        </div>
+      )}
       {items === null ? <p role="status" className="text-muted">در حال بارگذاری…</p> : (
-        <Table head={['تصویر', 'نام', 'دسته', 'برند', 'قیمت (تومان)', 'موجودی', 'وضعیت', 'عملیات']} empty={!shown.length}>
+        <Table head={['انتخاب', 'تصویر', 'نام', 'دسته', 'برند', 'قیمت (تومان)', 'موجودی', 'وضعیت', 'عملیات']} empty={!shown.length}>
           {shown.slice(page * PAGE, (page + 1) * PAGE).map((p) => (
             <tr key={p.id}>
+              <td><input type="checkbox" aria-label={`انتخاب ${p.name}`} checked={sel.has(p.id)} onChange={() => toggleSel(p.id)} className="size-4 accent-[#A40D19]" /></td>
               <td>{p.image ? <img src={assetUrl(p.image)} alt="" className="size-10 rounded object-cover" /> : <span className="block size-10 rounded bg-snow" />}</td>
               <td className="max-w-[240px]"><div className="truncate font-medium">{p.name}</div><div dir="ltr" className="truncate text-start text-[11px] text-subtle">{p.slug}</div></td>
               <td>{p.category}</td><td>{p.brand || '—'}</td><td>{fa(p.price)}{p.priceUsd != null && <div className="text-[11px] text-subtle" dir="ltr">${p.priceUsd}</div>}{p.priceLocked && <div className="text-[11px] font-medium text-gold">قفل قیمت دستی</div>}</td>
@@ -204,6 +271,86 @@ export default function Products({ token, toast, onChanged }) {
             </fieldset>
             <div className="flex justify-end gap-2 sm:col-span-2"><button type="button" className={btn.ghost} onClick={() => setEdit(null)}>انصراف</button><button type="submit" className={btn.primary} disabled={busy}>{busy ? 'در حال ذخیره…' : 'ذخیره'}</button></div>
           </form>
+        </Modal>
+      )}
+      {impPrev && (
+        <Modal wide title="پیش‌نمایش ورود اطلاعات" onClose={() => !impBusy && setImpPrev(null)}>
+          <div className="mb-3 rounded-md bg-gold/20 p-3 text-[12px] leading-6">
+            فایل «{impPrev.file}» خوانده شد و <b>هنوز هیچ داده‌ای ذخیره نشده است.</b> پس از بررسی، با «اعمال ورود» ذخیره می‌شود.
+            <div className="mt-1.5 flex flex-wrap gap-4">
+              <span>محصول جدید: <b>{fa(impPrev.prev.created)}</b></span>
+              <span>به‌روزرسانی: <b>{fa(impPrev.prev.updated)}</b></span>
+              <span className={impPrev.prev.errors.length ? 'text-primary' : ''}>ردیف با خطا: <b>{fa(impPrev.prev.errors.length)}</b></span>
+            </div>
+          </div>
+          {impPrev.prev.errors.length > 0 && (
+            <div className="mb-3 max-h-48 overflow-auto rounded-md border border-primary/30 p-3 text-[12px]">
+              <p className="mb-1 font-medium text-primary">ردیف‌های نامعتبر (این ردیف‌ها ذخیره نمی‌شوند):</p>
+              <ul className="list-disc ps-5">{impPrev.prev.errors.map((x, i) => <li key={i}>ردیف {fa(x.row + 1)}: {x.error}</li>)}</ul>
+            </div>
+          )}
+          <div className="mb-3 max-h-56 overflow-auto rounded-md border border-silver p-3 text-[12px]">
+            <p className="mb-1.5 font-medium">برنامهٔ هر ردیف ({fa(impPrev.prev.items.length)} ردیف):</p>
+            <ul className="space-y-1">
+              {impPrev.prev.items.map((x, i) => (
+                <li key={i} className="flex items-center justify-between gap-2 border-b border-silver/50 pb-1">
+                  <span>ردیف {fa(x.row + 1)}: {x.name}</span>
+                  <Pill tone={x.action === 'create' ? 'green' : 'blue'}>{x.action === 'create' ? 'جدید' : 'به‌روزرسانی'}</Pill>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" className={btn.ghost} onClick={() => setImpPrev(null)} disabled={impBusy}>انصراف</button>
+            <button type="button" className={btn.primary} onClick={importApply} disabled={impBusy}>{impBusy ? 'در حال اعمال…' : 'اعمال ورود'}</button>
+          </div>
+        </Modal>
+      )}
+      {bulk && (
+        <Modal wide title={`ویرایش گروهی ${fa(sel.size)} محصول`} onClose={() => !impBusy && setBulk(null)}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="دسته‌بندی" hint="خالی = تغییر نکند"><Select value={bulk.form.category} onChange={(e) => bulkSet('category', e.target.value)}><option value="">— تغییر نکند —</option>{cats.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}</Select></Field>
+            <Field label="برند" hint="خالی = تغییر نکند؛ برند جدید ساخته می‌شود"><Input list="brand-list-bulk" value={bulk.form.brand} onChange={(e) => bulkSet('brand', e.target.value)} placeholder="— تغییر نکند —" /><datalist id="brand-list-bulk">{brands.map((b) => <option key={b} value={b} />)}</datalist></Field>
+            <Field label="وضعیت موجودی" hint="کالای چندمدلی یا دارای شمارش موجودی تغییر نمی‌کند"><Select value={bulk.form.inStock} onChange={(e) => bulkSet('inStock', e.target.value)}><option value="">— تغییر نکند —</option><option value="1">موجود</option><option value="0">ناموجود</option></Select></Field>
+            <Field label="تغییر قیمت" hint="قفل‌شده‌ها رد می‌شوند؛ قیمت جدید از فرمول دلاری×نرخ×سود محاسبه می‌شود">
+              <div className="flex gap-2">
+                <Select value={bulk.form.priceMode} onChange={(e) => bulkSet('priceMode', e.target.value)} className="w-40"><option value="">— تغییر نکند —</option><option value="percent">درصد (±)</option><option value="fixed">مبلغ ثابت (تومان)</option></Select>
+                {bulk.form.priceMode && <Input aria-label="مقدار تغییر قیمت" type="number" dir="ltr" step="any" value={bulk.form.priceValue} onChange={(e) => bulkSet('priceValue', e.target.value)} placeholder={bulk.form.priceMode === 'percent' ? 'مثلاً 10 یا -5' : 'مثلاً 2500000'} />}
+              </div>
+            </Field>
+          </div>
+          <div className="mt-3 flex justify-end gap-2">
+            <button type="button" className={btn.ghost} onClick={() => setBulk(null)} disabled={impBusy}>انصراف</button>
+            <button type="button" className={btn.dark} onClick={bulkPreview} disabled={impBusy}>{impBusy ? 'در حال سنجش…' : 'پیش‌نمایش'}</button>
+            <button type="button" className={btn.primary} onClick={bulkApply} disabled={impBusy || !bulk.prev}>{impBusy ? 'در حال اعمال…' : 'اعمال تغییرات'}</button>
+          </div>
+          {bulk.prev && (
+            <div className="mt-3 rounded-md bg-gold/20 p-3 text-[12px] leading-6">
+              <p className="mb-1"><b>پیش‌نمایش — هنوز چیزی ذخیره نشده است.</b></p>
+              <div className="flex flex-wrap gap-4">
+                <span>یافت شده: <b>{fa(bulk.prev.found)}</b></span>
+                <span>تغییر: <b>{fa(bulk.prev.changed)}</b></span>
+                <span>بدون تغییر: <b>{fa(bulk.prev.unchanged)}</b></span>
+                <span>پیدا نشد: <b>{fa(bulk.prev.notFound)}</b></span>
+                {bulk.prev.priceChanged > 0 && <span>قیمت عوض می‌شود: <b>{fa(bulk.prev.priceChanged)}</b></span>}
+                {bulk.prev.lockedSkipped > 0 && <span className="text-gold">قفل‌شده رد شد: <b>{fa(bulk.prev.lockedSkipped)}</b></span>}
+              </div>
+              <ul className="mt-1.5 max-h-44 list-disc overflow-auto ps-5">
+                {bulk.prev.items.filter((x) => x.action === 'not_found' || x.notes.length || x.priceBefore != null).slice(0, 40).map((x, i) => (
+                  <li key={i}>
+                    {x.action === 'not_found' ? <>شناسه {fa(x.id)} پیدا نشد.</> : <>
+                      {x.name}
+                      {x.priceBefore != null && <>: قیمت {fa(x.priceBefore)} → <b>{fa(x.priceAfter)}</b> تومان</>}
+                      {x.notes.includes('locked') && <span className="text-gold"> (قفل قیمت دستی — تغییر نمی‌کند)</span>}
+                      {x.notes.includes('variant_locked') && <span className="text-gold"> (برخی مدل‌ها قفل است)</span>}
+                      {x.notes.includes('has_variants') && <> (کالای چندمدلی — وضعیت موجودی از مدل‌ها خوانده می‌شود)</>}
+                      {x.notes.includes('tracked_stock') && <> (دارای شمارش موجودی — وضعیت تغییر نمی‌کند)</>}
+                    </>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </Modal>
       )}
     </section>

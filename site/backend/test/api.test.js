@@ -1854,3 +1854,51 @@ test('pricing 4.10: CSV/XLSX import honors priceLocked and profitPercent columns
   assert.equal(r2.updated, 1); assert.deepEqual(r2.errors, [])
   assert.equal((await get('csv-margin')).price, 3_720_000) // ۱۰ × ۳۱۰٬۰۰۰ × ۱٫۲
 })
+
+
+// کارت ۴.۳ — حفاظت از داده در ورود فایل: ردیفِ جزئی نباید مشخصات/قفل/حاشیه/موجودی/مدل‌ها را پاک کند و dryRun نباید چیزی بنویسد.
+test('import (4.3): partial row keeps specs/lock/margin/stock/variants; dryRun writes nothing', async (t) => {
+  const { call, close, db } = await boot(); t.after(close)
+  const adm = await adminLogin(call)
+  await call('PUT', '/api/admin/rate', { token: adm, body: { value: 300000 } })
+  // کالای ساده: مشخصه + قفل قیمت + حاشیه سود + موجودی
+  const flatBody = { name: 'کامل', slug: 'keep-all', category: 'faucets', priceUsd: 20, profitPercent: 15, stock: 7, specs: [['جنس', 'برنج']] }
+  const flat = (await call('POST', '/api/admin/products', { token: adm, body: flatBody })).json
+  await call('PUT', `/api/admin/products/${flat.id}`, { token: adm, body: { ...flatBody, priceLocked: true, price: 7770000 } })
+  // کالای چندمدلی
+  const varBody = { name: 'چندمدلی', slug: 'keep-var', category: 'faucets', price: 7000000, variants: [{ name: 'مدل A', price: 7000000, stock: 3 }] }
+  const mv = (await call('POST', '/api/admin/products', { token: adm, body: varBody })).json
+  const snap = async () => ({
+    n: Number((await db.prepare('SELECT COUNT(*) n FROM products').get()).n),
+    specs: Number((await db.prepare('SELECT COUNT(*) n FROM product_specs WHERE product_id = ?').get(flat.id)).n),
+    vars: Number((await db.prepare('SELECT COUNT(*) n FROM product_variants WHERE product_id = ?').get(mv.id)).n),
+    p: await db.prepare('SELECT price, price_locked, profit_percent, stock FROM products WHERE id = ?').get(flat.id),
+    v: await db.prepare('SELECT price, stock FROM product_variants WHERE product_id = ?').get(mv.id),
+  })
+  const before = await snap()
+  assert.equal(before.specs, 1); assert.equal(before.vars, 1)
+  assert.equal(Number(before.p.price), 7770000); assert.equal(before.p.price_locked, true)
+  assert.equal(Number(before.p.profit_percent), 15); assert.equal(Number(before.p.stock), 7)
+  assert.equal(Number(before.v.price), 7000000); assert.equal(Number(before.v.stock), 3)
+
+  // فقط نام + قیمت + slug؛ بقیه ستون‌ها غایب‌اند
+  const rows = [
+    { name: 'کامل', slug: 'keep-all', category: 'faucets', price: '8000000' },
+    { name: 'چندمدلی', slug: 'keep-var', category: 'faucets', price: '7100000' },
+  ]
+  // dryRun: صفر نوشتن
+  const dry = (await call('POST', '/api/admin/products/import', { token: adm, body: { rows, dryRun: true } })).json
+  assert.equal(dry.created, 0); assert.equal(dry.updated, 2); assert.deepEqual(dry.errors, [])
+  assert.deepEqual(await snap(), before)
+
+  // اعمال واقعی: قیمت عوض می‌شود اما قفل/حاشیه/موجودی/مشخصه/مدل دست‌نخورده می‌ماند
+  const real = (await call('POST', '/api/admin/products/import', { token: adm, body: { rows } })).json
+  assert.equal(real.updated, 2); assert.deepEqual(real.errors, [])
+  const after = await snap()
+  assert.equal(after.n, before.n); assert.equal(after.specs, 1); assert.equal(after.vars, 1)
+  assert.equal(Number(after.p.price), 8000000)
+  assert.equal(after.p.price_locked, true)
+  assert.equal(Number(after.p.profit_percent), 15)
+  assert.equal(Number(after.p.stock), 7)
+  assert.equal(Number(after.v.price), 7000000); assert.equal(Number(after.v.stock), 3)
+})

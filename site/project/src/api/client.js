@@ -41,6 +41,35 @@ export async function uploadDoc(file, token) {
   return data.url
 }
 
+// ارسال فایل خام (xlsx/csv) به یک مسیر ادمین — کارت ۴.۳ (ورود محصولات از اکسل)
+export async function postFile(path, file, token) {
+  if (file.size > 3 * 1024 * 1024) throw new ApiError(413, 'حجم فایل باید کمتر از ۳ مگابایت باشد.')
+  let res
+  try {
+    res = await fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': file.type || 'application/octet-stream', Authorization: `Bearer ${token}` }, body: file })
+  } catch { throw new ApiError(0, 'ارتباط با سرور برقرار نشد.') }
+  let data = null
+  try { data = await res.json() } catch { /* پاسخ غیر JSON */ }
+  if (!res.ok) throw new ApiError(res.status, data?.error || 'خواندن فایل ناموفق بود.', data?.details)
+  if (data == null) throw new ApiError(502, 'پاسخ سرور نامعتبر است.')
+  return data
+}
+
+// دانلود فایل از API با توکن (مثلاً خروجی اکسل) — کارت ۴.۳
+export async function downloadFile(path, token, filename, fallbackType = 'application/octet-stream') {
+  let res
+  try { res = await fetch(BASE + path, { headers: { Authorization: `Bearer ${token}` } }) } catch { throw new ApiError(0, 'ارتباط با سرور برقرار نشد.') }
+  if (!res.ok) {
+    let data = null
+    try { data = await res.json() } catch { /* */ }
+    throw new ApiError(res.status, data?.error || 'دریافت فایل ناموفق بود.', data?.details)
+  }
+  const blob = await res.blob()
+  const url = URL.createObjectURL(new Blob([await blob.arrayBuffer()], { type: blob.type || fallbackType }))
+  const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
 export async function uploadImage(file, token) {
   if (file.size > 3 * 1024 * 1024) throw new ApiError(413, 'حجم تصویر باید کمتر از ۳ مگابایت باشد.')
   let res

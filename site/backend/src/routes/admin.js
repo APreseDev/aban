@@ -8,6 +8,9 @@ import { setOrderStatus, setStockValue, logStockMove } from '../stock.js'
 import { getSettings, saveSettings } from '../settings.js'
 import { getInstagram, saveInstagram, refreshInstagram } from '../instagram.js'
 import { getRate, saveRateConfig, fetchRate, calcPrice, previewRate, listRateHistory, getRateHistory, rollbackRate } from '../rate.js'
+import { parseSpreadsheet, SheetError } from '../spreadsheet.js'
+import { mapProductRows, PRODUCT_COLUMNS } from '../product-file.js'
+import { xlsxOfRows } from '../xlsx.js'
 import { PRODUCT_SELECT, variantsFor, serializeProduct, serializeOrder, serializeSlide, serializeBanner } from '../serialize.js'
 import { syncSpecs } from '../search.js'
 import { fire, notifyOrderStatus } from '../notify.js'
@@ -70,6 +73,10 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     const image = images[0] || v.url(b.image, 'image', { required: false })
     const hasVariants = variants.length > 0
     const stock = hasVariants ? null : stockIn // محصول چندمدلی: موجودی روی هر مدل ثبت می‌شود
+    // کارت ۴.۳: اگر «مدل‌ها» یا «مشخصات» در ورودی نبود (مثلاً ورود از CSV/اکسل که این ستون‌ها را ندارد)،
+    // دادهٔ موجود نباید حذف شود — وگرنه ورود یک فایل ساده، محصول چندمدلی یا دارای مشخصه را خراب می‌کرد.
+    const keepVariants = !Array.isArray(b.variants)
+    const keepSpecs = !Array.isArray(b.specs)
     return {
       images, stock, description: v.optStr(b.description, 'description', { max: 5000, label: 'توضیحات' }), sku: v.optStr(b.sku, 'sku', { max: 60, label: 'کد محصول' }),
       name: v.str(b.name, 'name', { max: 160, label: 'نام' }),
@@ -79,6 +86,7 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
       price, oldPrice, priceUsd, oldPriceUsd, inStock: hasVariants ? variants.some((x) => x.inStock) : stock !== null ? stock > 0 : (b.inStock === undefined ? true : v.bool(b.inStock)),
       priceLocked, profitPercent,
       short: v.optStr(b.short, 'short', { max: 500 }), specs, variants,
+      keepVariants, keepSpecs,
       image,
       isMock: v.bool(b.isMock),
     }
@@ -152,8 +160,9 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     // تاریخچه قیمت/قفل (کارت ۴.۱۰) — پیش از ذخیرهٔ مدل‌ها تا ترتیب شناسه‌ها درست بماند
     await logPriceMove({ entity: 'product', id, label: p.name, before, after: { price: p.price, old_price: p.oldPrice }, reason: 'manual', note: 'ویرایش محصول', priceUsd: p.priceUsd })
     if (!!before.price_locked !== !!p.priceLocked) await logPriceMove({ entity: 'product', id, label: p.name, before: { price: before.price, old_price: before.old_price }, after: { price: before.price, old_price: before.old_price }, reason: 'lock', note: p.priceLocked ? 'قفل قیمت دستی فعال شد' : 'قفل قیمت دستی برداشته شد', priceUsd: p.priceUsd })
-    await saveVariants(id, p.variants, by)
-    await syncSpecs(db, id, p.specs)
+    // ورود فایل (کارت ۴.۳): نبودِ ستون «مدل‌ها» یعنی دست نزن؛ مدل‌های موجود حذف نمی‌شوند
+    if (!p.keepVariants) await saveVariants(id, p.variants, by)
+    if (!p.keepSpecs) await syncSpecs(db, id, p.specs) // ورود فایل (کارت ۴.۳): مشخصات موجود پاک نمی‌شود
   }
 
   r.post(A('/products'), needAdmin, async (ctx) => {
@@ -165,33 +174,232 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     } catch (e) { uniqueGuard(e) }
   })
 
-  // ورود گروهی محصولات (از CSV در پنل): بر اساس slug به‌روزرسانی یا ساخته می‌شود؛ خطای هر ردیف جداگانه گزارش می‌شود.
+  // ورود گروهی محصولات (CSV/اکسل در پنل): بر اساس slug به‌روزرسانی یا ساخته می‌شود؛ خطای هر ردیف جداگانه گزارش می‌شود.
+  // کارت ۴.۳: dryRun فقط «برنامه» را می‌سازد (پیش‌نمایش) و هیچ‌چیزی نمی‌نویسد؛ اعمال فقط با اجرای بدون dryRun.
+  const planImportRow = async (i, row) => {
+    const b = { ...v.obj(row) }
+    const cat = String(b.category ?? '').trim()
+    if (cat) {
+      const found = await db.prepare('SELECT slug FROM categories WHERE slug = ? OR name = ?').get(cat, cat)
+      if (found) b.category = found.slug
+    }
+    for (const k of ['price', 'oldPrice', 'stock', 'priceUsd', 'oldPriceUsd']) if (typeof b[k] === 'string') b[k] = b[k].replace(/[,٬،\s]/g, '')
+    if (!b.slug) b.slug = String(b.name ?? '').trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '')
+    if (typeof b.images === 'string') b.images = b.images.split('|').map((s) => s.trim()).filter(Boolean)
+    // کارت ۴.۳ — «ستون غایب = دست نزن»: فیلدهایی که در ردیف نیستند از رکورد موجود پر می‌شوند.
+    // وگرنه ورود یک ردیف جزئی (مثلاً فقط نام+قیمت) قفل قیمت، حاشیه سود، قیمت دلاری، موجودی و تصویر کالا را صفر می‌کرد.
+    const ex = await db.prepare(`${PRODUCT_SELECT} WHERE p.slug = ?`).get(b.slug)
+    if (ex) {
+      const has = (k) => b[k] === undefined
+      if (has('name')) b.name = ex.name
+      if (has('category')) b.category = ex.category_slug
+      if (has('price')) b.price = Number(ex.price)
+      if (has('oldPrice')) b.oldPrice = ex.old_price == null ? null : Number(ex.old_price)
+      if (has('priceUsd')) b.priceUsd = ex.price_usd == null ? null : Number(ex.price_usd)
+      if (has('oldPriceUsd')) b.oldPriceUsd = ex.old_price_usd == null ? null : Number(ex.old_price_usd)
+      if (has('stock')) b.stock = ex.stock == null ? null : Number(ex.stock)
+      if (has('inStock')) b.inStock = !!ex.in_stock
+      if (has('isMock')) b.isMock = !!ex.is_mock
+      if (has('priceLocked')) b.priceLocked = !!ex.price_locked
+      if (has('profitPercent')) b.profitPercent = Number(ex.profit_percent ?? 0)
+      if (has('brand')) b.brand = ex.brand_name ?? ''
+      if (has('short')) b.short = ex.short ?? ''
+      if (has('description')) b.description = ex.description ?? ''
+      if (has('sku')) b.sku = ex.sku ?? ''
+      if (has('images')) { try { b.images = JSON.parse(ex.images || '[]') } catch { b.images = [] } }
+      if (has('image') && ex.image) b.image = ex.image
+    }
+    const p = await parseProduct(b)
+    return { row: i + 1, action: ex ? 'update' : 'create', slug: p.slug, name: p.name, id: ex?.id ?? null, p }
+  }
   r.post(A('/products/import'), needAdmin, async (ctx) => {
     const rows = v.obj(ctx.body).rows
     if (!Array.isArray(rows) || rows.length < 1 || rows.length > 300) throw new HttpError(400, 'بین ۱ تا ۳۰۰ ردیف بفرستید.')
-    const catBy = async (x) => {
-      const t = String(x ?? '').trim()
-      return (await db.prepare('SELECT slug FROM categories WHERE slug = ? OR name = ?').get(t, t))?.slug
-    }
-    const result = { created: 0, updated: 0, errors: [] }
+    const dryRun = ctx.body.dryRun === true
+    const result = { created: 0, updated: 0, errors: [], ...(dryRun ? { items: [] } : {}) }
     for (const [i, row] of rows.entries()) {
       try {
-        const b = { ...v.obj(row) }
-        b.category = (await catBy(b.category)) ?? b.category
-        for (const k of ['price', 'oldPrice', 'stock', 'priceUsd', 'oldPriceUsd']) if (typeof b[k] === 'string') b[k] = b[k].replace(/[,٬،\s]/g, '')
-        if (!b.slug) b.slug = String(b.name ?? '').trim().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '')
-        if (typeof b.images === 'string') b.images = b.images.split('|').map((s) => s.trim()).filter(Boolean)
-        const p = await parseProduct(b)
-        await tx(db, async () => {
-          const ex = await db.prepare('SELECT id FROM products WHERE slug = ?').get(p.slug)
-          if (ex) { await updateProduct(ex.id, p, { userId: ctx.user.id }); result.updated++ } else { await insertProduct(p, { userId: ctx.user.id }); result.created++ }
-        })
+        const plan = await planImportRow(i, row)
+        if (dryRun) {
+          if (plan.action === 'create') result.created++; else result.updated++
+          result.items.push({ row: plan.row, action: plan.action, slug: plan.slug, name: plan.name })
+        } else {
+          await tx(db, async () => {
+            if (plan.id) { await updateProduct(plan.id, plan.p, { userId: ctx.user.id }); result.updated++ } else { await insertProduct(plan.p, { userId: ctx.user.id }); result.created++ }
+          })
+        }
       } catch (e) {
         if (!(e instanceof HttpError)) throw e
         result.errors.push({ row: i + 1, error: e.message })
       }
     }
     return result
+  })
+
+  // خواندن فایل خام (xlsx یا csv) → ردیف‌های محصول با نگاشت سرستون‌ها. هر دو نوع فایل از همین مسیر می‌روند تا رفتارشان یکی باشد.
+  r.post(A('/products/import/parse'), needAdmin, async (ctx) => {
+    let raw
+    try { raw = parseSpreadsheet(ctx.rawBody) } catch (e) { if (e instanceof SheetError) throw new HttpError(400, e.message); throw e }
+    const mapped = mapProductRows(raw)
+    if (!mapped.rows.length) throw new HttpError(400, 'در فایل هیچ ردیف داده‌ای پیدا نشد. ردیف اول باید عنوان ستون‌ها باشد.', { file: 'ردیف داده ندارد' })
+    return { columns: mapped.columns, rows: mapped.rows }
+  })
+  r.routes[r.routes.length - 1].raw = true
+
+  // خروجی اکسل واقعی (xlsx) همان ستون‌های CSV — کارت ۴.۳
+  r.get(A('/products/export.xlsx'), needAdmin, async (ctx) => {
+    const rows = await db.prepare(`${PRODUCT_SELECT} ORDER BY p.id`).all()
+    const data = [PRODUCT_COLUMNS, ...rows.map((p) => {
+      let images = []
+      try { images = JSON.parse(p.images || '[]') } catch { /* تصویر خراب: ستون خالی */ }
+      return [p.name, p.slug, p.category_slug, p.brand_name ?? '', Number(p.price), p.old_price == null ? '' : Number(p.old_price),
+        p.price_usd == null ? '' : Number(p.price_usd), p.stock == null ? '' : Number(p.stock), p.sku ?? '', p.short ?? '', p.description ?? '',
+        images.join('|'), p.in_stock ? '1' : '0', p.price_locked ? 'true' : 'false', Number(p.profit_percent ?? 0)]
+    })]
+    ctx.rawType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    ctx.rawResponse = xlsxOfRows(data, 'محصولات')
+  })
+
+  // ویرایش گروهی محصولات (کارت ۴.۳): دسته/برند/وضعیت + قیمت درصدی یا ثابت، با پیش‌نمایش dryRun.
+  // قواعد قیمت (سازگار با کارت ۴.۱۰): قفل‌شده‌ها دست نمی‌خورند؛ «درصد» هم پایهٔ تومانی را هم پایهٔ دلاری را (با بازمحاسبه از نرخ و سود) جابه‌جا می‌کند؛
+  // «مبلغ ثابت» روی کالای دلاری از فرمول برمی‌گردد (priceUsd = مبلغ ÷ (نرخ × (۱+سود)))؛ هر تغییر قیمت در price_history ثبت می‌شود.
+  r.post(A('/products/bulk-edit'), needAdmin, async (ctx) => {
+    const b = v.obj(ctx.body)
+    const dryRun = b.dryRun === true
+    if (!Array.isArray(b.ids) || b.ids.length < 1 || b.ids.length > 300) throw new HttpError(400, 'بین ۱ تا ۳۰۰ محصول را انتخاب کنید.', { ids: 'انتخاب لازم است' })
+    const ids = [...new Set(b.ids.map((x, i) => v.int(x, `ids.${i}`, { min: 1, label: 'شناسه محصول' })))]
+    const c = v.obj(b.changes)
+    const changes = {}
+    if (c.category !== undefined && c.category !== '') {
+      const t = String(c.category).trim()
+      const cat = await db.prepare('SELECT id FROM categories WHERE slug = ? OR name = ?').get(t, t)
+      if (!cat) throw new HttpError(400, 'دسته‌بندی وجود ندارد.', { category: 'دسته‌بندی وجود ندارد.' })
+      changes.categoryId = cat.id
+    }
+    if (c.brand !== undefined && c.brand !== '') changes.brand = v.str(c.brand, 'changes.brand', { max: 80, label: 'برند' })
+    if (c.inStock !== undefined) changes.inStock = v.bool(c.inStock)
+    if (c.priceMode !== undefined && c.priceMode !== '' && c.priceMode != null) {
+      const mode = v.str(c.priceMode, 'changes.priceMode', { max: 10, label: 'حالت قیمت' })
+      if (!['percent', 'fixed'].includes(mode)) throw new HttpError(400, 'حالت قیمت باید «درصد» یا «مبلغ ثابت» باشد.', { priceMode: 'نامعتبر' })
+      if (c.priceValue === undefined || c.priceValue === '') throw new HttpError(400, 'مقدار تغییر قیمت را وارد کنید.', { priceValue: 'الزامی' })
+      changes.priceMode = mode
+      changes.priceValue = v.num(c.priceValue, 'changes.priceValue', { min: mode === 'percent' ? -90 : 0, max: mode === 'percent' ? 1000 : 1_000_000_000, label: 'مقدار قیمت' })
+    }
+    if (!Object.keys(changes).length) throw new HttpError(400, 'هیچ تغییری انتخاب نشده است.')
+
+    const ph = ids.map(() => '?').join(',')
+    const cols = 'id, name, category_id, brand_id, price, old_price, price_usd, old_price_usd, price_locked, profit_percent, in_stock, stock'
+    // نرخ فقط برای ردیف‌های دلاری لازم است؛ اگر هیچ‌کدام دلاری نیستند نباید جلوی کار ایستاد
+    let rate = null
+    if (changes.priceMode) {
+      const anyUsd = await db.prepare(`SELECT 1 x FROM products WHERE id IN (${ph}) AND price_usd IS NOT NULL LIMIT 1`).get(...ids)
+      if (anyUsd) {
+        rate = await getRate(db)
+        if (!rate.value) throw new HttpError(400, 'ابتدا نرخ دلار را در بخش «نرخ دلار» ثبت کنید.')
+      }
+    }
+    const round2 = (x) => Math.round(x * 100) / 100
+
+    // برنامهٔ تغییر هر محصول (بدون نوشتن)؛ اجرا (یا پیش‌نمایش) در حلقهٔ جدا
+    const planFor = async (row) => {
+      const upd = {}, notes = []
+      let brandIdVal
+      if (changes.brand !== undefined) {
+        const found = await db.prepare('SELECT id FROM brands WHERE name = ?').get(changes.brand)
+        brandIdVal = dryRun ? (found?.id ?? 'NEW') : await brandId(changes.brand)
+        if (row.brand_id !== brandIdVal) upd.brand_id = brandIdVal
+      }
+      if (changes.categoryId !== undefined && row.category_id !== changes.categoryId) upd.category_id = changes.categoryId
+      if (changes.inStock !== undefined) {
+        const hasVars = await db.prepare('SELECT 1 x FROM product_variants WHERE product_id = ? LIMIT 1').get(row.id)
+        if (hasVars) notes.push('has_variants')
+        else if (row.stock != null) notes.push('tracked_stock')
+        else if ((row.in_stock ? 1 : 0) !== (changes.inStock ? 1 : 0)) upd.in_stock = changes.inStock ? 1 : 0
+      }
+      const variantPlans = []
+      if (changes.priceMode) {
+        if (row.price_locked) notes.push('locked')
+        else if (changes.priceMode === 'percent') {
+          const f = 1 + changes.priceValue / 100
+          if (row.price_usd != null) {
+            const newUsd = round2(row.price_usd * f)
+            upd.price_usd = newUsd
+            upd.price = calcPrice(newUsd, rate.value, rate.step, row.profit_percent || 0)
+            if (row.old_price_usd != null) {
+              const newOldUsd = round2(row.old_price_usd * f)
+              upd.old_price_usd = newOldUsd
+              upd.old_price = calcPrice(newOldUsd, rate.value, rate.step, row.profit_percent || 0)
+            } else if (row.old_price != null) upd.old_price = Math.round(row.old_price * f)
+          } else {
+            upd.price = Math.round(row.price * f)
+            if (row.old_price != null) upd.old_price = Math.round(row.old_price * f)
+          }
+          // مدل‌ها: با «درصد» هم‌راه محصول جابه‌جا می‌شوند (قفلِ مدل دست نمی‌خورد)
+          const vs = await db.prepare('SELECT id, name, price, price_usd, price_locked, profit_percent FROM product_variants WHERE product_id = ? ORDER BY id').all(row.id)
+          for (const vr of vs) {
+            if (vr.price_locked) { notes.push('variant_locked'); continue }
+            const vu = {}
+            if (vr.price_usd != null) {
+              const newUsd = round2(vr.price_usd * f)
+              vu.price_usd = newUsd
+              vu.price = calcPrice(newUsd, rate.value, rate.step, vr.profit_percent ?? row.profit_percent ?? 0)
+            } else vu.price = Math.round(vr.price * f)
+            if (vu.price !== vr.price || vu.price_usd !== vr.price_usd) variantPlans.push({ vr, vu })
+          }
+        } else { // fixed
+          const finalPrice = changes.priceValue
+          if (row.price_usd != null) {
+            const margin = 1 + (row.profit_percent || 0) / 100
+            const newUsd = round2(finalPrice / (rate.value * margin))
+            upd.price_usd = newUsd
+            upd.price = calcPrice(newUsd, rate.value, rate.step, row.profit_percent || 0)
+          } else upd.price = finalPrice
+          // قیمت قبلِ نامعتبر (کمتر از قیمت جدید) حذف می‌شود تا قاعدهٔ فرم حفظ شود
+          const fp = upd.price
+          if (row.old_price != null && row.old_price < fp) { upd.old_price = null; if (row.price_usd != null) upd.old_price_usd = null }
+        }
+      }
+      const changed = Object.keys(upd).length > 0 || variantPlans.length > 0
+      return { upd, notes, variantPlans, changed }
+    }
+
+    const items = []
+    const stats = { found: 0, changed: 0, unchanged: 0, notFound: 0, priceChanged: 0, lockedSkipped: 0 }
+    const execute = async (row, plan) => {
+      if (Object.keys(plan.upd).length) {
+        const keys = Object.keys(plan.upd)
+        await db.prepare(`UPDATE products SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => plan.upd[k]), row.id)
+        if (changes.priceMode && ('price' in plan.upd || 'old_price' in plan.upd || 'price_usd' in plan.upd || 'old_price_usd' in plan.upd)) {
+          await logPriceMove({ entity: 'product', id: row.id, label: row.name, before: { price: row.price, old_price: row.old_price }, after: { price: 'price' in plan.upd ? plan.upd.price : row.price, old_price: 'old_price' in plan.upd ? plan.upd.old_price : row.old_price }, reason: 'manual', note: 'ویرایش گروهی قیمت', priceUsd: 'price_usd' in plan.upd ? plan.upd.price_usd : row.price_usd })
+          stats.priceChanged++
+        }
+      }
+      for (const vp of plan.variantPlans) {
+        const keys = Object.keys(vp.vu)
+        await db.prepare(`UPDATE product_variants SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...keys.map((k) => vp.vu[k]), vp.vr.id)
+        await logPriceMove({ entity: 'variant', id: vp.vr.id, label: vp.vr.name, before: { price: vp.vr.price }, after: { price: vp.vu.price }, reason: 'manual', note: 'ویرایش گروهی قیمت', priceUsd: 'price_usd' in vp.vu ? vp.vu.price_usd : vp.vr.price_usd })
+      }
+    }
+
+    const work = async () => {
+      const rows = await db.prepare(`SELECT ${cols} FROM products WHERE id IN (${ph}) ORDER BY id${dryRun ? '' : ' FOR UPDATE'}`).all(...ids)
+      const foundIds = new Set(rows.map((r) => r.id))
+      for (const id of ids) if (!foundIds.has(id)) { stats.notFound++; items.push({ id, action: 'not_found', notes: [] }) }
+      for (const row of rows) {
+        stats.found++
+        const plan = await planFor(row)
+        if (changes.priceMode && plan.notes.includes('locked')) stats.lockedSkipped++
+        if (!plan.changed) stats.unchanged++
+        else { stats.changed++; if (!dryRun) await execute(row, plan) }
+        items.push({
+          id: row.id, name: row.name, action: plan.changed ? 'changed' : 'unchanged', notes: plan.notes,
+          ...(changes.priceMode && !plan.notes.includes('locked') ? { priceBefore: Number(row.price), priceAfter: Number(plan.upd.price ?? row.price) } : {}),
+        })
+      }
+    }
+    if (dryRun) await work()
+    else await tx(db, work)
+    return { dryRun, total: ids.length, ...stats, items }
   })
 
   r.put(A('/products/:id'), needAdmin, async (ctx) => {
