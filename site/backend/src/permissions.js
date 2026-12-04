@@ -62,6 +62,7 @@ export const PERMISSIONS = {
   // کاربران و همکاران
   'user.read': ['sales', 'support'],
   'user.reset': [],
+  'user.role': [],
   'partner.read': ['sales'],
   'partner.handle': ['sales'],
   'rfq.read': ['sales'],
@@ -77,7 +78,7 @@ export const PERMISSIONS = {
 /** مجوزهایی که مسیرِ HTTP ندارند و فقط روی داده اعمال می‌شوند (برای تست پوشش) */
 export const DATA_PERMISSIONS = new Set(['pii.customer'])
 
-/** «متد مسیر» → مجوزِ صریخ. همهٔ ۷۳ مسیرِ /api/admin باید اینجا باشند (تست G1). */
+/** «متد مسیر» → مجوزِ صریح. همهٔ ۷۴ مسیرِ /api/admin باید اینجا باشند (تست G1). */
 export const ROUTE_PERMISSIONS = {
   // admin.js — محصولات، کاتالوگ، رسانه
   'POST /api/admin/products': 'product.write',
@@ -131,6 +132,7 @@ export const ROUTE_PERMISSIONS = {
   'POST /api/admin/instagram/refresh': 'instagram.write',
   'GET /api/admin/users': 'user.read',
   'POST /api/admin/users/:id/reset-password': 'user.reset',
+  'PATCH /api/admin/users/:id/role': 'user.role',
   'GET /api/admin/stats': 'report.stats',
   'GET /api/admin/dashboard': 'report.dashboard',
   'GET /api/admin/inventory': 'report.inventory',

@@ -123,8 +123,19 @@ export function Reviews({ token, toast, onChanged, perms = [] }) {
 }
 
 export function Users({ token, toast, perms = [] }) {
-  const [items] = useList('/api/admin/users', token, toast)
+  const [items, reload] = useList('/api/admin/users', token, toast)
   const [pw, setPw] = useState(null)
+  // مدیریت دسترسی (تکمیل ۴.۴): انتخاب نقش فقط برای دارندهٔ user.role؛ اعمال نهایی سمت سرور است.
+  const setRole = async (u) => {
+    const isAdm = u.role === 'admin'
+    const target = window.prompt(
+      `نقش جدید «${u.name}» را وارد کنید.\nبرای مدیر: یکی از ${Object.keys(ROLE_NAMES).join('، ')}\nبرای مشتریِ عادی: customer`,
+      isAdm ? (u.staffRole || 'super_admin') : 'customer')
+    if (target == null) return
+    const staffRole = target === 'customer' ? null : target
+    if (!window.confirm(`نقش «${u.name}» به «${staffRole || 'مشتری'}» تغییر کند؟`)) return
+    try { await api(`/api/admin/users/${u.id}/role`, { method: 'PATCH', token, body: { role: staffRole ? 'admin' : 'customer', staffRole } }); toast('نقش به‌روز شد.'); reload() } catch (x) { toast(x.message, true) }
+  }
   const reset = async (u) => {
     if (!window.confirm(`رمز «${u.name}» بازنشانی شود؟ رمز فعلی و ورودهای قبلی او باطل می‌شود.`)) return
     try { const r = await api(`/api/admin/users/${u.id}/reset-password`, { method: 'POST', token }); setPw({ name: u.name, phone: u.phone, password: r.password }) } catch (x) { toast(x.message, true) }
@@ -136,7 +147,7 @@ export function Users({ token, toast, perms = [] }) {
         <Table head={['نام', 'موبایل', 'نقش', 'سفارش‌ها', 'عضویت', 'عملیات']} empty={!items.length}>
           {items.map((u) => (<tr key={u.id}><td>{u.name}</td><td dir="ltr" className="text-start">{u.phone}</td><td>
             {u.role ? <Pill tone={u.role === 'admin' ? 'blue' : 'gray'}>{u.role === 'admin' ? (u.staffRole ? `مدیر — ${ROLE_NAMES[u.staffRole] || u.staffRole}` : 'مدیر') : 'مشتری'}</Pill> : '—'}</td><td>{u.orders != null ? fa(u.orders) : '—'}</td><td>{u.createdAt ? faDate(u.createdAt) : '—'}</td>
-            <td>{can(perms, 'user.reset') && <button type="button" className={btn.ghost} onClick={() => reset(u)}>بازنشانی رمز</button>}</td></tr>))}
+            <td className="whitespace-nowrap">{can(perms, 'user.reset') && <button type="button" className={btn.ghost} onClick={() => reset(u)}>بازنشانی رمز</button>}{can(perms, 'user.role') && <button type="button" className={btn.ghost} onClick={() => setRole(u)}>تغییر نقش</button>}</td></tr>))}
         </Table>)}
     </section>
   )

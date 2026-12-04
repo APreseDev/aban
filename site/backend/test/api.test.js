@@ -1926,14 +1926,14 @@ async function makeStaff(db, config) {
   return out
 }
 
-test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۷۳×۶)', async (t) => {
+test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۷۴×۶)', async (t) => {
   const { call, close, db, config, routes } = await boot(); t.after(close)
   const staff = await makeStaff(db, config)
 
   // ۱) پوشش ثبت: هر مسیرِ ثبت‌شدهٔ /api/admin دقیقاً یک مجوزِ صریح دارد (مسیرِ بدون مجوز = خطا در همین تست)
   const registered = routes.filter((r) => r.path.startsWith('/api/admin')).map((r) => `${r.method} ${r.path}`).sort()
   const mapped = Object.keys(ROUTE_PERMISSIONS).sort()
-  assert.equal(registered.length, 73, `تعداد مسیرهای /api/admin باید ۷۳ باشد؛ الان ${registered.length} است`)
+  assert.equal(registered.length, 74, `تعداد مسیرهای /api/admin باید ۷۴ باشد؛ الان ${registered.length} است`)
   assert.deepEqual(mapped, registered, 'ROUTE_PERMISSIONS باید یک‌به‌یک با مسیرهای ثبت‌شده برابر باشد (نه کم، نه زیاد)')
   for (const [k, perm] of Object.entries(ROUTE_PERMISSIONS)) assert.ok(PERMISSIONS[perm], `مجوز ناشناخته برای ${k}: ${perm}`)
 
@@ -2134,4 +2134,47 @@ test('G8: perms و staffRole از سرور به کلاینت می‌رسد؛ م�
   assert.equal((await call('POST', '/api/admin/products', { token: s.sales.token, body: {} })).status, 403, 'فروش بدون product.write نمی‌سازد')
   assert.equal((await call('POST', '/api/admin/users/1/reset-password', { token: s.sales.token })).status, 403, 'فروش reset نمی‌کند')
   assert.equal((await call('POST', '/api/admin/users/1/reset-password', { token: s.support.token })).status, 403, 'پشتیبانی هم reset نمی‌کند')
+})
+
+test('G9: مدیریت دسترسی — تغییر نقش فقط برای مدیر کل و با قیدهای ایمنی', async (t) => {
+  const { call, close, db, config } = await boot(); t.after(close)
+  const s = await makeStaff(db, config)
+  const setRole = (tok, id, body) => call('PATCH', `/api/admin/users/${id}/role`, { token: tok, body })
+  const custId = Number((await db.prepare("SELECT id FROM users WHERE role = 'customer' LIMIT 1").get()).id)
+  const seedId = Number((await db.prepare("SELECT id FROM users WHERE phone = '09120000000'").get()).id)
+  const su2 = Number((await db.prepare("SELECT id FROM users WHERE role = 'admin' AND staff_role = 'super_admin' AND id <> ?").get(seedId)).id)
+
+  // فقط مدیر کل
+  assert.equal((await setRole(s.sales.token, custId, { role: 'admin', staffRole: 'sales' })).status, 403, 'فروش نمی‌تواند نقش بدهد')
+  assert.equal((await setRole(s.support.token, custId, { role: 'admin', staffRole: 'support' })).status, 403)
+  assert.equal((await setRole(s.finance.token, custId, { role: 'customer', staffRole: null })).status, 403)
+
+  // ارتقای مشتری به مدیرِ کارکنانی (هر دو ستون در یک UPDATE تا CHECK برقرار بماند)
+  const up = await setRole(s.super_admin.token, custId, { role: 'admin', staffRole: 'support' })
+  assert.equal(up.status, 200, JSON.stringify(up.json))
+  assert.equal(up.json.role, 'admin'); assert.equal(up.json.staffRole, 'support')
+  // نقشِ تازه بلافاصله اعمال می‌شود (role در هر درخواست از دیتابیس خوانده می‌شود)
+  const cu = await db.prepare('SELECT password_hash FROM users WHERE id = ?').get(custId)
+  const custTok = signToken({ sub: custId, pv: pwStamp(cu.password_hash) }, config.secret, 3600)
+  assert.equal((await call('GET', '/api/admin/questions', { token: custTok })).status, 200, 'پشتیبانِ تازه باید بلافاصله سؤالات را ببیند')
+  assert.equal((await call('POST', '/api/admin/coupons', { token: custTok, body: {} })).status, 403, 'اما کوپن را نه')
+
+  // اعتبارسنجی (ابتدا کاربر را به مشتریِ عادی برمی‌گردانیم تا قیدِ «مدیرِ بدون نقش» معنا داشته باشد)
+  assert.equal((await setRole(s.super_admin.token, custId, { role: 'customer', staffRole: null })).status, 200)
+  assert.equal((await setRole(s.super_admin.token, custId, { role: 'admin', staffRole: 'root' })).status, 400, 'نقشِ ناشناخته 400')
+  assert.equal((await setRole(s.super_admin.token, custId, { role: 'admin' })).status, 400, 'بدون انتخاب نقشِ کارکنانی 400')
+  assert.equal((await setRole(s.super_admin.token, custId, { role: 'customer', staffRole: 'sales' })).status, 400, 'مشتری با نقشِ کارکنانی 400')
+  assert.equal((await setRole(s.super_admin.token, 999999, { role: 'admin', staffRole: 'sales' })).status, 404)
+
+  // تنزلِ خودِ کاربر مسدود است (کاربرِ «کارکنان super_admin» نمی‌تواند نقش خودش را عوض کند)
+  assert.equal((await setRole(s.super_admin.token, su2, { role: 'admin', staffRole: 'sales' })).status, 400, 'تغییر نقشِ خودی')
+  // تنزلِ یک مدیر کلِ دیگر مجاز است به شرطی که حداقل یک مدیر کل بماند
+  const demote = await setRole(s.super_admin.token, seedId, { role: 'admin', staffRole: 'sales' })
+  assert.equal(demote.status, 200, JSON.stringify(demote.json))
+  assert.equal(Number((await db.prepare("SELECT COUNT(*) n FROM users WHERE role='admin' AND staff_role='super_admin'").get()).n), 1, 'باید دقیقاً یک مدیر کل بماند')
+  // بازگردانی و وضعیت پایانیِ سالم
+  assert.equal((await setRole(s.super_admin.token, seedId, { role: 'admin', staffRole: 'super_admin' })).status, 200)
+  assert.equal((await setRole(s.super_admin.token, custId, { role: 'customer', staffRole: null })).status, 200)
+  assert.equal(Number((await db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'admin' AND staff_role IS NULL").get()).n), 0)
+  assert.equal((await call('PATCH', '/api/admin/users/1/role', { token: s.sales.token, body: { role: 'customer', staffRole: null } })).status, 403, 'پوشش HTTP برای فروش')
 })

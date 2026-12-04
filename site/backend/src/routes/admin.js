@@ -12,7 +12,7 @@ import { parseSpreadsheet, SheetError } from '../spreadsheet.js'
 import { mapProductRows, PRODUCT_COLUMNS } from '../product-file.js'
 import { xlsxOfRows } from '../xlsx.js'
 import { PRODUCT_SELECT, variantsFor, serializeProduct, serializeOrder, serializeSlide, serializeBanner } from '../serialize.js'
-import { can, canTransition, projectOrder, projectUser, maskContact, FORBIDDEN } from '../permissions.js'
+import { can, canTransition, projectOrder, projectUser, maskContact, ROLES, FORBIDDEN } from '../permissions.js'
 import { syncSpecs } from '../search.js'
 import { fire, notifyOrderStatus } from '../notify.js'
 import crypto from 'node:crypto'
@@ -676,6 +676,32 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     const pw = crypto.randomBytes(9).toString('base64url')
     if (!(await db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await hashPassword(pw), id)).changes) throw new HttpError(404, 'کاربر پیدا نشد.')
     return { password: pw }
+  })
+  // مدیریت دسترسی (تکمیل کارت ۴.۴): تغییر نقش کارکنانی/ارتقای کاربر به مدیر — فقط مدیر کل.
+  // هر دو ستون در یک UPDATE نوشته می‌شود تا CHECK دوطرفه همیشه برقرار بماند؛ نقشِ ناشناخته 400،
+  // تنزلِ خود و تنزلِ آخرین مدیر کل مسدود است. اعمالِ مجوزها بلافاصله است چون role در هر درخواست از دیتابیس خوانده می‌شود.
+  r.patch(A('/users/:id/role'), needAdmin, async (ctx) => {
+    const id = v.int(ctx.params.id, 'id', { min: 1 })
+    const b = v.obj(ctx.body)
+    const u = await db.prepare('SELECT id, role, staff_role FROM users WHERE id = ?').get(id)
+    if (!u) throw new HttpError(404, 'کاربر پیدا نشد.')
+    const newRole = b.role === undefined ? u.role : b.role
+    if (!['admin', 'customer'].includes(newRole)) throw new HttpError(400, 'نقش نامعتبر است.', { role: 'admin یا customer' })
+    const newStaff = 'staffRole' in b ? b.staffRole : u.staff_role
+    if (newRole === 'admin') {
+      if (!ROLES.includes(newStaff)) throw new HttpError(400, 'برای نقشِ مدیر باید یکی از نقش‌های کارکنانی انتخاب شود.', { staffRole: ROLES.join('، ') })
+    } else if (newStaff != null && newStaff !== '') {
+      throw new HttpError(400, 'مشتریِ عادی نمی‌تواند نقشِ کارکنانی داشته باشد.', { staffRole: 'خالی' })
+    }
+    if (ctx.user.id === u.id && (newRole !== u.role || (newRole === 'admin' && newStaff !== u.staff_role))) {
+      throw new HttpError(400, 'نمی‌توانید نقشِ خودتان را تغییر دهید.')
+    }
+    if (u.role === 'admin' && u.staff_role === 'super_admin' && (newRole !== 'admin' || newStaff !== 'super_admin')) {
+      const left = (await db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'admin' AND staff_role = 'super_admin' AND id <> ?").get(u.id)).n
+      if (Number(left.n) === 0) throw new HttpError(409, 'آخرین «مدیر کل» را نمی‌توان تنزل داد؛ ابتدا مدیر کل دیگری بسازید.')
+    }
+    await db.prepare('UPDATE users SET role = ?, staff_role = ? WHERE id = ?').run(newRole, newRole === 'admin' ? newStaff : null, id)
+    return db.prepare('SELECT id, name, phone, role, staff_role AS "staffRole" FROM users WHERE id = ?').get(id)
   })
   const stockCount = async () => {
     const th = (await getSettings(db)).lowStockThreshold
