@@ -57,6 +57,8 @@ export function loadConfig(env = process.env) {
       rfq: { windowMs: 60 * 60_000, max: 10 },
       warranty: { windowMs: 60 * 60_000, max: 15 },
       service: { windowMs: 60 * 60_000, max: 10 },
+      ticket: { windowMs: 60 * 60_000, max: 10 },
+      ticketMsg: { windowMs: 60 * 60_000, max: 60 },
     },
     bodyLimit: 100 * 1024,
     // کش پاسخ‌های عمومی کاتالوگ در حافظه (با هر تغییر/سفارش فوراً باطل می‌شود؛ این مدت فقط برای تغییرهای پس‌زمینه مثل نرخ دلار است)

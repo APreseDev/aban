@@ -16,6 +16,7 @@ import { registerInvoices } from './routes/invoices.js'
 import { registerQa } from './routes/qa.js'
 import { registerReturns } from './routes/returns.js'
 import { registerAlerts } from './routes/alerts.js'
+import { registerTickets } from './routes/tickets.js'
 import { registerB2b } from './routes/b2b.js'
 import { routePermission, can, FORBIDDEN } from './permissions.js'
 import { logAudit } from './audit.js'
@@ -44,6 +45,7 @@ export function createApp({ db, config, providers }) {
   registerQa(router, { db, config, needUser, needAdmin })
   registerReturns(router, { db, config, providers, needUser, needAdmin })
   registerAlerts(router, { db, config, needUser })
+  registerTickets(router, { db, config, needUser, needAdmin, providers })
   registerB2b(router, { db, config, providers, needUser, needAdmin })
   registerAdmin(router, { db, config, needAdmin, providers })
 

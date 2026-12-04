@@ -128,6 +128,89 @@ function Orders() {
   )
 }
 
+// کارت ۴.۶ — تیکت و چت پشتیبانی از سوی مشتری: فهرست تیکت‌های خودم، ثبت تیکت جدید،
+// رشتهٔ گفتگو با پالینگ چندثانیه‌ای («چت آنلاین» بدون WebSocket) و پاسخ تا وقتی تیکت بسته است.
+const TK_FA = { open: 'نیازمند پاسخ', answered: 'پاسخ داده شده', closed: 'بسته' }
+function Support() {
+  const { token } = useAuth()
+  const [items, setItems] = useState(null)
+  const [open, setOpen] = useState(null)
+  const [detail, setDetail] = useState(null)
+  const [showNew, setShowNew] = useState(false)
+  const [subject, setSubject] = useState('')
+  const [body, setBody] = useState('')
+  const [reply, setReply] = useState('')
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const load = async () => { try { setItems(await api('/api/tickets/mine', { token })) } catch (x) { setErr(x.message) } }
+  useEffect(() => { load() }, [token])
+  const openT = async (id) => { setOpen(id); setErr(''); try { setDetail(await api(`/api/tickets/${id}`, { token })) } catch (x) { setErr(x.message) } }
+  // پالینگ چت: تا وقتی تیکتی باز است هر ۱۰ ثانیه پیام‌های تازه از سرور خوانده می‌شود
+  useEffect(() => {
+    if (!open) return undefined
+    const h = setInterval(() => { api(`/api/tickets/${open}`, { token }).then(setDetail).catch(() => {}) }, 10000)
+    return () => clearInterval(h)
+  }, [open, token])
+  const create = async (e) => {
+    e.preventDefault(); setErr(''); setBusy(true)
+    try { const t = await api('/api/tickets', { method: 'POST', token, body: { subject, body } }); setShowNew(false); setSubject(''); setBody(''); await load(); await openT(t.id) }
+    catch (x) { setErr(x.details?.subject || x.details?.body || x.message) } finally { setBusy(false) }
+  }
+  const send = async (e) => {
+    e.preventDefault(); if (!reply.trim()) return; setErr(''); setBusy(true)
+    try { setDetail(await api(`/api/tickets/${open}/messages`, { method: 'POST', token, body: { body: reply.trim() } })); setReply(''); await load() }
+    catch (x) { setErr(x.message) } finally { setBusy(false) }
+  }
+  return (
+    <section className={card} aria-labelledby="sup">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 id="sup" className="border-s-4 border-ink ps-2 text-[15px] font-semibold">پشتیبانی و تیکت‌ها</h2>
+        <button type="button" className="text-[13px] text-primary hover:underline" aria-expanded={showNew} onClick={() => setShowNew(!showNew)}>{showNew ? 'بستن' : 'ثبت تیکت جدید'}</button>
+      </div>
+      {err && <p role="alert" className="mb-2 text-[13px] text-primary">{err}</p>}
+      {showNew && (
+        <form onSubmit={create} className="mb-4 space-y-2 rounded-lg bg-snow p-3" noValidate>
+          <div><label htmlFor="tk-s" className="mb-1 block text-[13px] font-medium">عنوان</label><input id="tk-s" value={subject} onChange={(e) => setSubject(e.target.value)} className={inp} maxLength={200} placeholder="مثلاً پیگیری سفارش AB100001" /></div>
+          <div><label htmlFor="tk-b" className="mb-1 block text-[13px] font-medium">متن پیام</label><textarea id="tk-b" rows={3} value={body} onChange={(e) => setBody(e.target.value)} className={`${inp} h-auto py-2`} maxLength={4000} /></div>
+          <Button type="submit" disabled={busy || subject.trim().length < 3 || !body.trim()}>{busy ? 'در حال ثبت…' : 'ثبت تیکت'}</Button>
+        </form>
+      )}
+      {!items && !err && <p role="status" className="text-muted">در حال بارگذاری…</p>}
+      {items?.length === 0 && <p className="rounded-lg bg-snow p-5 text-center text-[13px] text-muted">هنوز تیکتی ثبت نکرده‌اید. اگر سؤالی دارید، از «ثبت تیکت جدید» شروع کنید.</p>}
+      <ul className="space-y-3">
+        {items?.map((t) => (
+          <li key={t.id} className="rounded-lg border border-silver/70 p-3 text-[13px]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span><strong dir="ltr">{t.code}</strong> — {t.subject}</span>
+              <span className="rounded-full bg-snow px-2.5 py-0.5 text-[12px] font-medium">{TK_FA[t.status]}</span>
+            </div>
+            <p className="mt-1 text-muted">{t.messages ? `آخرین پیام: ${String(t.last || '').slice(0, 80)}` : 'بدون پیام'}</p>
+            <button type="button" className="mt-1 text-primary hover:underline" aria-expanded={open === t.id} onClick={() => (open === t.id ? setOpen(null) : openT(t.id))}>{open === t.id ? 'بستن گفتگو' : 'باز کردن گفتگو'}</button>
+            {open === t.id && detail && (
+              <div className="mt-3 border-t border-silver/60 pt-3">
+                <ul className="max-h-72 space-y-2 overflow-y-auto bg-white p-2">
+                  {detail.messages.map((m) => (
+                    <li key={m.id} className={`max-w-[90%] rounded-lg p-2 text-[13px] ${m.author === 'staff' ? 'bg-blue-100' : 'me-auto bg-snow'}`}>
+                      <div className="mb-1 text-[11px] font-medium text-muted">{m.author === 'staff' ? 'پشتیبانی' : 'شما'} — {new Date(m.createdAt).toLocaleString('fa-IR', { dateStyle: 'short', timeStyle: 'short' })}</div>
+                      <p className="whitespace-pre-wrap">{m.body}</p>
+                    </li>
+                  ))}
+                </ul>
+                {detail.status === 'closed' ? <p className="mt-2 text-[12px] text-muted">این تیکت بسته شده است؛ برای ادامه، تیکت جدیدی ثبت کنید.</p> : (
+                  <form onSubmit={send} className="mt-2 flex flex-wrap gap-2" noValidate>
+                    <input aria-label="پاسخ به پشتیبانی" value={reply} onChange={(e) => setReply(e.target.value)} className={`${inp} h-9 flex-1`} placeholder="پاسخ شما…" />
+                    <Button type="submit" disabled={busy || !reply.trim()}>{busy ? 'ارسال…' : 'ارسال'}</Button>
+                  </form>
+                )}
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 export default function Account() {
   const { user, checking, logout } = useAuth()
   const { navigate } = useRouter()
@@ -140,7 +223,7 @@ export default function Account() {
         <div className="space-y-4"><Profile /><Password />
           <div className="flex flex-wrap gap-2">{user.role === 'admin' && <Button to="/admin/" variant="brand">پنل مدیریت</Button>}<Button variant="outline" onClick={() => { logout(); navigate('/') }}>خروج از حساب</Button></div>
         </div>
-        <Orders />
+        <div className="space-y-4"><Orders /><Support /></div>
       </Container>
     </>
   )

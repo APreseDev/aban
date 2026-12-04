@@ -587,10 +587,43 @@ CREATE INDEX idx_audit_user ON audit_log(user_id, id DESC);
 CREATE INDEX idx_audit_path ON audit_log(path, id DESC);
 `,
   },
+  {
+    // کارت ۴.۶ (تیکت و چت پشتیبانی): فقط افزودنی — جدول‌های tickets و ticket_messages.
+    // تیکت همیشه به کاربرِ واردشده متصل می‌شود (user_id)؛ «وضعیت» سه‌حالته و اتصال اختیاری به سفارش.
+    // کد پیگیری مثل بقیهٔ اسناد (TK100001) بعد از ثبت با id ساخته و جایگزین می‌شود؛ ستون از ابتدا مقدار پیش‌فرض دارد.
+    id: '010_tickets',
+    sql: `
+CREATE TABLE tickets (
+  id BIGSERIAL PRIMARY KEY,
+  code TEXT NOT NULL DEFAULT '',
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  order_id BIGINT REFERENCES orders(id) ON DELETE SET NULL,
+  subject TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT tickets_status_check CHECK (status IN ('open', 'answered', 'closed')),
+  CONSTRAINT tickets_subject_len CHECK (char_length(subject) BETWEEN 3 AND 200)
+);
+CREATE TABLE ticket_messages (
+  id BIGSERIAL PRIMARY KEY,
+  ticket_id BIGINT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  author TEXT NOT NULL DEFAULT 'customer',
+  body TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT ticket_messages_author_check CHECK (author IN ('customer', 'staff')),
+  CONSTRAINT ticket_messages_body_len CHECK (char_length(body) BETWEEN 1 AND 4000)
+);
+CREATE INDEX idx_tickets_user ON tickets(user_id, id DESC);
+CREATE INDEX idx_tickets_status ON tickets(status, id DESC);
+CREATE INDEX idx_ticket_messages_ticket ON ticket_messages(ticket_id, id);
+`,
+  },
 ]
 
 // جدول‌هایی که ستون id ندارند (برای افزودن خودکار RETURNING id)
 export const NO_ID_TABLES = new Set(['settings', 'idempotency_keys', 'schema_migrations', 'carts', 'product_specs'])
 
 // ترتیب حذف برای seed:reset (فرزندها قبل از والدها؛ roles والد users است پس بعد از users می‌آید)
-export const ALL_TABLES = ['price_history', 'rate_history', 'service_requests', 'warranties', 'rfqs', 'partner_applications', 'notifications', 'carts', 'product_alerts', 'return_items', 'returns', 'product_files', 'product_questions', 'product_specs', 'proformas', 'otp_codes', 'payments', 'idempotency_keys', 'stock_movements', 'order_items', 'orders', 'reviews', 'product_variants', 'products', 'coupons', 'banners', 'slides', 'contact_messages', 'settings', 'audit_log', 'users', 'roles', 'brands', 'categories', 'schema_migrations']
+export const ALL_TABLES = ['price_history', 'rate_history', 'service_requests', 'warranties', 'rfqs', 'partner_applications', 'notifications', 'carts', 'product_alerts', 'return_items', 'returns', 'product_files', 'product_questions', 'product_specs', 'proformas', 'otp_codes', 'payments', 'idempotency_keys', 'stock_movements', 'ticket_messages', 'tickets', 'order_items', 'orders', 'reviews', 'product_variants', 'products', 'coupons', 'banners', 'slides', 'contact_messages', 'settings', 'audit_log', 'users', 'roles', 'brands', 'categories', 'schema_migrations']

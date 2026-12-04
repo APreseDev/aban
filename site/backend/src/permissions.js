@@ -65,6 +65,9 @@ export const PERMISSIONS = {
   'user.role': [],
   // تاریخچهٔ تغییرات (کارت ۴.۵): فقط مدیر کل؛ رکوردها خودِ PII ندارند ولی رفتار مدیران را نشان می‌دهد.
   'audit.read': ['super_admin'],
+  // تیکت و چت پشتیبانی (کارت ۴.۶): خواندن و پاسخ = مدیر کل و پشتیبانی.
+  'ticket.read': ['super_admin', 'support'],
+  'ticket.write': ['super_admin', 'support'],
   'partner.read': ['sales'],
   'partner.handle': ['sales'],
   'rfq.read': ['sales'],
@@ -80,7 +83,7 @@ export const PERMISSIONS = {
 /** مجوزهایی که مسیرِ HTTP ندارند و فقط روی داده اعمال می‌شوند (برای تست پوشش) */
 export const DATA_PERMISSIONS = new Set(['pii.customer'])
 
-/** «متد مسیر» → مجوزِ صریح. همهٔ ۷۵ مسیرِ /api/admin باید اینجا باشند (تست G1). */
+/** «متد مسیر» → مجوزِ صریح. همهٔ ۷۹ مسیرِ /api/admin باید اینجا باشند (تست G1). */
 export const ROUTE_PERMISSIONS = {
   // admin.js — محصولات، کاتالوگ، رسانه
   'POST /api/admin/products': 'product.write',
@@ -136,6 +139,10 @@ export const ROUTE_PERMISSIONS = {
   'POST /api/admin/users/:id/reset-password': 'user.reset',
   'PATCH /api/admin/users/:id/role': 'user.role',
   'GET /api/admin/audit': 'audit.read',
+  'GET /api/admin/tickets': 'ticket.read',
+  'GET /api/admin/tickets/:id': 'ticket.read',
+  'PATCH /api/admin/tickets/:id': 'ticket.write',
+  'POST /api/admin/tickets/:id/messages': 'ticket.write',
   'GET /api/admin/stats': 'report.stats',
   'GET /api/admin/dashboard': 'report.dashboard',
   'GET /api/admin/inventory': 'report.inventory',

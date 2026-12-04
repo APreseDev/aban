@@ -1926,14 +1926,14 @@ async function makeStaff(db, config) {
   return out
 }
 
-test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۷۵×۶)', async (t) => {
+test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۷۹×۶)', async (t) => {
   const { call, close, db, config, routes } = await boot(); t.after(close)
   const staff = await makeStaff(db, config)
 
   // ۱) پوشش ثبت: هر مسیرِ ثبت‌شدهٔ /api/admin دقیقاً یک مجوزِ صریح دارد (مسیرِ بدون مجوز = خطا در همین تست)
   const registered = routes.filter((r) => r.path.startsWith('/api/admin')).map((r) => `${r.method} ${r.path}`).sort()
   const mapped = Object.keys(ROUTE_PERMISSIONS).sort()
-  assert.equal(registered.length, 75, `تعداد مسیرهای /api/admin باید ۷۵ باشد؛ الان ${registered.length} است`)
+  assert.equal(registered.length, 79, `تعداد مسیرهای /api/admin باید ۷۹ باشد؛ الان ${registered.length} است`)
   assert.deepEqual(mapped, registered, 'ROUTE_PERMISSIONS باید یک‌به‌یک با مسیرهای ثبت‌شده برابر باشد (نه کم، نه زیاد)')
   for (const [k, perm] of Object.entries(ROUTE_PERMISSIONS)) assert.ok(PERMISSIONS[perm], `مجوز ناشناخته برای ${k}: ${perm}`)
 
@@ -2251,4 +2251,84 @@ test('G10: ثبت تغییرات — هر تغییر موفقِ مدیر در au
   // تمیزکاری: برگرداندن کاربر به حالت مشتری (خودِ برگردانی هم ثبت می‌شود)
   assert.equal((await call('PATCH', `/api/admin/users/${custId}/role`, { token: s.super_admin.token, body: { role: 'customer', staffRole: null } })).status, 200)
   assert.equal(Number((await db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'admin' AND staff_role IS NULL").get()).n), 0)
+})
+
+test('G11: تیکت و چت پشتیبانی — اتصال درست به مشتری، وضعیت‌ها، کنترل دسترسی و مدیریت خطا', async (t) => {
+  const { call, close, db, config } = await boot(); t.after(close)
+  const s = await makeStaff(db, config)
+  // ثبت‌نام مشتری دوم برای سنجش مالکیت
+  const reg = await call('POST', '/api/auth/register', { body: { phone: '09127777777', password: 'OtherPass123', name: 'مشتری دوم' } })
+  assert.equal(reg.status, 201, JSON.stringify(reg.json))
+
+  // ۱) مهمانِ بدون حساب پذیرفته نمی‌شود تا تیکت بی‌صاحب نشود
+  assert.equal((await call('POST', '/api/tickets', { body: { subject: 'خرید', body: 'سلام' } })).status, 401)
+
+  // ۲) اعتبارسنجی: عنوان کوتاه / متن خالی / سفارشِ غیرمالک
+  assert.equal((await call('POST', '/api/tickets', { token: s.customer.token, body: { subject: 'ab', body: 'سلام' } })).status, 400)
+  assert.equal((await call('POST', '/api/tickets', { token: s.customer.token, body: { subject: 'مشکل دارد', body: '   ' } })).status, 400)
+  assert.equal((await call('POST', '/api/tickets', { token: s.customer.token, body: { subject: 'سفارشم', body: 'سلام', orderId: 999999 } })).status, 400)
+
+  // ۳) ایجاد موفق + اتصال به خودِ کاربر
+  const created = await call('POST', '/api/tickets', { token: s.customer.token, body: { subject: 'پیگیری سفارش AB100001', body: 'سلام، سفارشم کجاست؟' } })
+  assert.equal(created.status, 201, JSON.stringify(created.json))
+  const tid = created.json.id
+  assert.match(created.json.code, /^TK\d{6}$/)
+  assert.equal(created.json.status, 'open')
+  assert.equal(created.json.messages.length, 1)
+  const row = await db.prepare('SELECT user_id FROM tickets WHERE id = ?').get(tid)
+  assert.equal(Number(row.user_id), Number((await db.prepare("SELECT id FROM users WHERE phone = '09129000099'").get()).id), 'تیکت باید به صاحبش متصل باشد')
+
+  // ۴) فهرست «تیکت‌های من» فقط تیکت‌های خودِ کاربر است
+  const mineList = await call('GET', '/api/tickets/mine', { token: s.customer.token })
+  assert.equal(mineList.status, 200)
+  assert.ok(mineList.json.some((x) => x.id === tid))
+  const otherList = await call('GET', '/api/tickets/mine', { token: reg.json.token })
+  assert.equal(otherList.status, 200)
+  assert.ok(!otherList.json.some((x) => x.id === tid), 'تیکت دیگری نباید در فهرست من بیاید')
+  // دسترسی مستقیم به تیکت دیگری → 404 (وجودش فاش نمی‌شود)
+  assert.equal((await call('GET', `/api/tickets/${tid}`, { token: reg.json.token })).status, 404)
+  assert.equal((await call('POST', `/api/tickets/${tid}/messages`, { token: reg.json.token, body: { body: 'بی‌ربط' } })).status, 404)
+
+  // ۵) کنترل دسترسی سمت سرور برای بخش مدیر
+  assert.equal((await call('GET', '/api/admin/tickets', { token: s.customer.token })).status, 403, 'مشتری به بخش مدیر نمی‌رود')
+  assert.equal((await call('GET', '/api/admin/tickets')).status, 401)
+  assert.equal((await call('GET', '/api/admin/tickets', { token: s.sales.token })).status, 403, 'فروش تیکت ندارد')
+  assert.equal((await call('GET', '/api/admin/tickets', { token: s.support.token })).status, 200, 'پشتیبانی می‌خواند')
+  assert.equal((await call('POST', `/api/admin/tickets/${tid}/messages`, { token: s.sales.token, body: { body: 'salam' } })).status, 403, 'فروش پاسخ نمی‌دهد')
+
+  // ۶) پاسخ پشتیبانی → وضعیت «پاسخ داده شده» و رسیدن پیام به دستِ مشتری (اتصال درست)
+  const reply = await call('POST', `/api/admin/tickets/${tid}/messages`, { token: s.support.token, body: { body: 'سفارش شما ارسال شد.' } })
+  assert.equal(reply.status, 201, JSON.stringify(reply.json))
+  assert.equal(reply.json.status, 'answered')
+  assert.equal(reply.json.messages.length, 2)
+  const seen = await call('GET', `/api/tickets/${tid}`, { token: s.customer.token })
+  assert.equal(seen.status, 200)
+  assert.equal(seen.json.status, 'answered')
+  assert.equal(seen.json.messages[1].author, 'staff', 'پاسخ پشتیبانی باید در رشتهٔ مشتری باشد')
+  // ماسک تلفن برای نقشِ بدون PII (اینجا فروش مجوز خواندن ندارد؛ پس با پشتیبانی که pii دارد کامل است)
+  const detail = await call('GET', `/api/admin/tickets/${tid}`, { token: s.support.token })
+  assert.equal(detail.json.messages.length, 2)
+  assert.equal(detail.json.phone, '09129000099')
+
+  // ۷) پاسخ مشتری دوباره وضعیت را «نیازمند پاسخ» می‌کند
+  const again = await call('POST', `/api/tickets/${tid}/messages`, { token: s.customer.token, body: { body: 'ممنون، فقط کی می‌رسد؟' } })
+  assert.equal(again.status, 201, JSON.stringify(again.json))
+  assert.equal(again.json.status, 'open')
+  assert.equal(again.json.messages.length, 3)
+
+  // ۸) تغییر وضعیت و مدیریت خطاها
+  assert.equal((await call('PATCH', `/api/admin/tickets/${tid}`, { token: s.support.token, body: { status: 'weird' } })).status, 400)
+  assert.equal((await call('PATCH', `/api/admin/tickets/${tid}`, { token: s.support.token, body: { status: 'closed' } })).status, 200)
+  assert.equal((await call('PATCH', '/api/admin/tickets/999999', { token: s.support.token, body: { status: 'open' } })).status, 404)
+  // پاسخ مشتری روی تیکتِ بسته → 409 (خطا مدیریت می‌شود، نه سکوت)
+  assert.equal((await call('POST', `/api/tickets/${tid}/messages`, { token: s.customer.token, body: { body: 'باز هم' } })).status, 409, 'مشتری روی تیکت بسته 409 می‌گیرد')
+  assert.equal((await call('POST', `/api/tickets/${tid}/messages`, { token: s.customer.token, body: { body: '' } })).status, 409)
+  // اما پشتیبانی می‌تواند روی تیکتِ بسته هم پاسخ دهد (و تیکت را دوباره باز می‌کند)
+  assert.equal((await call('POST', `/api/admin/tickets/${tid}/messages`, { token: s.support.token, body: { body: 'دیر شد؛ عذرخواهی' } })).status, 201, 'پشتیبانی روی تیکت بسته هم می‌تواند پاسخ دهد')
+
+  // ۹) تیکتِ تازهٔ مشتریِ دوم جدا می‌ماند و شمارش تیکت‌ها درست است
+  const t2 = await call('POST', '/api/tickets', { token: reg.json.token, body: { subject: 'سوال درباره گارانتی', body: 'گارانتی چند ماه است؟' } })
+  assert.equal(t2.status, 201, JSON.stringify(t2.json))
+  assert.equal(Number((await db.prepare('SELECT COUNT(*) n FROM tickets WHERE user_id IS NOT NULL').get()).n), 2)
+  assert.equal((await call('GET', '/api/admin/tickets?q=گارانتی', { token: s.support.token })).json.length, 1, 'جست‌وجوی مدیر باید تیکت درست را بیاورد')
 })
