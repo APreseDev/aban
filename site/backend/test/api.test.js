@@ -1926,14 +1926,14 @@ async function makeStaff(db, config) {
   return out
 }
 
-test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۷۴×۶)', async (t) => {
+test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۷۵×۶)', async (t) => {
   const { call, close, db, config, routes } = await boot(); t.after(close)
   const staff = await makeStaff(db, config)
 
   // ۱) پوشش ثبت: هر مسیرِ ثبت‌شدهٔ /api/admin دقیقاً یک مجوزِ صریح دارد (مسیرِ بدون مجوز = خطا در همین تست)
   const registered = routes.filter((r) => r.path.startsWith('/api/admin')).map((r) => `${r.method} ${r.path}`).sort()
   const mapped = Object.keys(ROUTE_PERMISSIONS).sort()
-  assert.equal(registered.length, 74, `تعداد مسیرهای /api/admin باید ۷۴ باشد؛ الان ${registered.length} است`)
+  assert.equal(registered.length, 75, `تعداد مسیرهای /api/admin باید ۷۵ باشد؛ الان ${registered.length} است`)
   assert.deepEqual(mapped, registered, 'ROUTE_PERMISSIONS باید یک‌به‌یک با مسیرهای ثبت‌شده برابر باشد (نه کم، نه زیاد)')
   for (const [k, perm] of Object.entries(ROUTE_PERMISSIONS)) assert.ok(PERMISSIONS[perm], `مجوز ناشناخته برای ${k}: ${perm}`)
 
@@ -2177,4 +2177,78 @@ test('G9: مدیریت دسترسی — تغییر نقش فقط برای مدی
   assert.equal((await setRole(s.super_admin.token, custId, { role: 'customer', staffRole: null })).status, 200)
   assert.equal(Number((await db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'admin' AND staff_role IS NULL").get()).n), 0)
   assert.equal((await call('PATCH', '/api/admin/users/1/role', { token: s.sales.token, body: { role: 'customer', staffRole: null } })).status, 403, 'پوشش HTTP برای فروش')
+})
+
+test('G10: ثبت تغییرات — هر تغییر موفقِ مدیر در audit_log ثبت می‌شود، بدون PII و خواندن فقط برای مدیر کل', async (t) => {
+  const { call, close, db, config } = await boot(); t.after(close)
+  const s = await makeStaff(db, config)
+  const count = async () => Number((await db.prepare('SELECT COUNT(*) n FROM audit_log').get()).n)
+  const superId = Number((await db.prepare("SELECT id FROM users WHERE phone = '09129000000'").get()).id)
+  const custId = Number((await db.prepare("SELECT id FROM users WHERE phone = '09129000099'").get()).id)
+  const before = await count()
+
+  // ۱) ثبت سفارشِ مشتری تغییرِ مدیریتی نیست و نباید لاگ شود
+  const cust = { name: 'مریم احمدی', phone: '09123456789', province: 'یزد', city: 'یزد', address: 'بلوار دانشجو، کوچه ۸', postal: '8919911111', note: 'زنگ بزنید' }
+  const o = (await call('POST', '/api/orders', { body: { customer: cust, items: [{ productId: 2, qty: 1 }] } })).json
+  assert.ok(o && o.id, 'ساخت سفارش تستی ناموفق بود')
+  assert.equal(await count(), before, 'ثبت سفارشِ مشتری نباید در audit_log بیفتد')
+
+  // ۲) تغییر وضعیت توسط مدیر کل → یک ردیف با «چه کسی/چه چیزی/چه زمانی»
+  const r = await call('PATCH', `/api/admin/orders/${o.id}`, { token: s.super_admin.token, body: { status: 'confirmed' } })
+  assert.equal(r.status, 200, JSON.stringify(r.json))
+  const rows = await db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT 5').all()
+  const row = rows.find((x) => x.method === 'PATCH' && x.path === '/api/admin/orders/:id')
+  assert.ok(row, `ردیف تغییر وضعیت سفارش ثبت نشد — ردیف‌ها: ${JSON.stringify(rows)}`)
+  assert.equal(Number(row.user_id), superId, 'کاربرِ عامل باید ثبت شود')
+  assert.match(row.actor, /کارکنان super_admin \(مدیر کل\)/, 'actor باید نام + نقش باشد')
+  assert.equal(row.entity, 'order')
+  assert.equal(Number(row.entity_id), o.id)
+  assert.match(row.summary, new RegExp(`وضعیت سفارش ${o.code}: pending → confirmed`), 'شرح باید کد و گذار وضعیت باشد')
+  assert.ok(row.created_at, 'زمان ثبت نشده')
+  assert.equal(row.method, 'PATCH')
+
+  // ۳) بدون PII: تلفن/نشانی/کدپستی/یادداشتِ مشتری در هیچ ردیفی نیست
+  const dump = JSON.stringify(await db.prepare('SELECT * FROM audit_log').all())
+  for (const secret of [cust.phone, cust.address, cust.postal, cust.note, cust.name]) {
+    assert.ok(!dump.includes(secret), `اطلاعات حساس «${secret}» نباید در لاگ ذخیره شود`)
+  }
+
+  // ۴) خواندن فقط برای مدیر کل
+  assert.equal((await call('GET', '/api/admin/audit', { token: s.sales.token })).status, 403, 'فروش نمی‌خواند')
+  assert.equal((await call('GET', '/api/admin/audit', { token: s.support.token })).status, 403)
+  assert.equal((await call('GET', '/api/admin/audit', { token: s.customer.token })).status, 403)
+  assert.equal((await call('GET', '/api/admin/audit')).status, 401, 'بدون توکن 401')
+  const all = await call('GET', '/api/admin/audit', { token: s.super_admin.token })
+  assert.equal(all.status, 200)
+  assert.ok(Array.isArray(all.json) && all.json.length >= 1)
+
+  // ۵) جست‌وجو/فیلتر
+  const byQ = await call('GET', `/api/admin/audit?q=${encodeURIComponent(o.code)}`, { token: s.super_admin.token })
+  assert.equal(byQ.status, 200)
+  assert.ok(byQ.json.some((x) => Number(x.entityId) === o.id), 'جست‌وجو بر اساس شرح باید ردیف را بیاورد')
+  const byEntity = await call('GET', '/api/admin/audit?entity=order', { token: s.super_admin.token })
+  assert.ok(byEntity.json.every((x) => x.entity === 'order') && byEntity.json.length >= 1)
+  const byUser = await call('GET', `/api/admin/audit?user=${superId}`, { token: s.super_admin.token })
+  assert.ok(byUser.json.every((x) => Number(x.userId) === superId))
+  const none = await call('GET', '/api/admin/audit?from=2099-01-01&to=2099-01-02', { token: s.super_admin.token })
+  assert.equal(none.json.length, 0, 'بازهٔ خالی باید صفر برگرداند')
+  const span = await call('GET', '/api/admin/audit?from=2000-01-01&to=2099-01-01&entity=order', { token: s.super_admin.token })
+  assert.ok(span.json.length >= 1)
+
+  // ۶) درخواستِ ناموفق (403) ثبت نمی‌شود چون تغییری رخ نداده است
+  const n6 = await count()
+  assert.equal((await call('PATCH', `/api/admin/orders/${o.id}`, { token: s.support.token, body: { status: 'delivered' } })).status, 403)
+  assert.equal((await call('PATCH', `/api/admin/users/${custId}/role`, { token: s.sales.token, body: { role: 'admin', staffRole: 'sales' } })).status, 403)
+  assert.equal(await count(), n6, 'درخواستِ ردشده نباید لاگ شود')
+
+  // ۷) سایر تغییرات مدیریتی هم ثبت می‌شوند (بازنشانی رمز + تغییر نقش)
+  assert.equal((await call('POST', `/api/admin/users/${custId}/reset-password`, { token: s.super_admin.token })).status, 200)
+  const role = await call('PATCH', `/api/admin/users/${custId}/role`, { token: s.super_admin.token, body: { role: 'admin', staffRole: 'support' } })
+  assert.equal(role.status, 200, JSON.stringify(role.json))
+  const logged = await db.prepare("SELECT method, summary FROM audit_log WHERE path IN ('/api/admin/users/:id/reset-password', '/api/admin/users/:id/role') ORDER BY id DESC").all()
+  assert.ok(logged.some((x) => x.method === 'POST' && x.summary.includes(`بازنشانی رمز کاربر #${custId}`)), 'خلاصهٔ بازنشانی رمز ثبت نشد')
+  assert.ok(logged.some((x) => x.method === 'PATCH' && x.summary.includes('مشتری → support')), 'خلاصهٔ تغییر نقش ثبت نشد')
+  // تمیزکاری: برگرداندن کاربر به حالت مشتری (خودِ برگردانی هم ثبت می‌شود)
+  assert.equal((await call('PATCH', `/api/admin/users/${custId}/role`, { token: s.super_admin.token, body: { role: 'customer', staffRole: null } })).status, 200)
+  assert.equal(Number((await db.prepare("SELECT COUNT(*) n FROM users WHERE role = 'admin' AND staff_role IS NULL").get()).n), 0)
 })

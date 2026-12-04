@@ -18,6 +18,7 @@ export const NAV_PERM = {
   partners: 'partner.read', rfqs: 'rfq.read', warranties: 'warranty.read', services: 'service.read',
   questions: 'question.read', files: 'file.read', notifications: 'notification.read', coupons: 'coupon.read',
   messages: 'message.read', reviews: 'review.read', users: 'user.read', settings: 'settings.read',
+  audit: 'audit.read',
 }
 
 export const STATUS_FA = { pending: 'در انتظار تأیید', confirmed: 'تأیید شده', shipped: 'ارسال شده', delivered: 'تحویل شده', cancelled: 'لغو شده' }

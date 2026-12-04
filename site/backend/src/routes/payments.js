@@ -55,6 +55,8 @@ export function registerPayments(r, { db, config, providers, needAdmin }) {
     const paid = b.paymentStatus === 'paid'
     const n = (await db.prepare('UPDATE orders SET payment_status = ?, payment_ref = ?, paid_at = CASE WHEN ? THEN COALESCE(paid_at, now()) ELSE NULL END WHERE id = ?').run(b.paymentStatus, paid ? (ref || 'manual') : null, paid, id)).changes
     if (!n) throw new HttpError(404, 'سفارش پیدا نشد.')
+    // ثبت تغییرات (۴.۵): فقط وضعیت پرداخت — بدون مبلغ/شمارهٔ کارت.
+    ctx.audit = { entity: 'order', entityId: id, summary: `پرداخت سفارش #${id}: → ${b.paymentStatus}` }
     return { ok: true, paymentStatus: b.paymentStatus }
   })
 

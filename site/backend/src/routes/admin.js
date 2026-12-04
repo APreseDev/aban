@@ -586,6 +586,8 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     // ماتریس نقش‌ها (کارت ۴.۴): تأیید = فروش؛ ارسال = انبار؛ «تحویل» فقط مدیر کل؛ لغو = مدیر کل یا مالی (فقط سفارشِ پرداخت‌شده).
     if (!canTransition(ctx.user.staff_role, cur.status, status, cur.payment_status === 'paid')) throw new HttpError(403, FORBIDDEN)
     await tx(db, () => setOrderStatus(db, cur, status)) // لغو → برگشت موجودی عددی؛ payment_status دست نمی‌خورد
+    // ثبت تغییرات (۴.۵): فقط کد سفارش و گذار وضعیت — بدون تلفن/نشانیِ مشتری.
+    ctx.audit = { entity: 'order', entityId: id, summary: `وضعیت سفارش ${cur.code}: ${cur.status} → ${status}` }
     const o = await db.prepare('SELECT * FROM orders WHERE id = ?').get(id)
     if (cur.status !== status) fire(notifyOrderStatus({ db, config, providers }, o, status))
     return (await withItems([o], ctx.user))[0]
@@ -675,6 +677,7 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     const id = v.int(ctx.params.id, 'id', { min: 1 })
     const pw = crypto.randomBytes(9).toString('base64url')
     if (!(await db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await hashPassword(pw), id)).changes) throw new HttpError(404, 'کاربر پیدا نشد.')
+    ctx.audit = { entity: 'user', entityId: id, summary: `بازنشانی رمز کاربر #${id} (رمز موقت صادر شد)` }
     return { password: pw }
   })
   // مدیریت دسترسی (تکمیل کارت ۴.۴): تغییر نقش کارکنانی/ارتقای کاربر به مدیر — فقط مدیر کل.
@@ -701,7 +704,24 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
       if (Number(left.n) === 0) throw new HttpError(409, 'آخرین «مدیر کل» را نمی‌توان تنزل داد؛ ابتدا مدیر کل دیگری بسازید.')
     }
     await db.prepare('UPDATE users SET role = ?, staff_role = ? WHERE id = ?').run(newRole, newRole === 'admin' ? newStaff : null, id)
+    ctx.audit = { entity: 'user', entityId: id, summary: `نقش کاربر #${id}: ${u.role === 'admin' ? u.staff_role : 'مشتری'} → ${newRole === 'admin' ? newStaff : 'مشتری'}` }
     return db.prepare('SELECT id, name, phone, role, staff_role AS "staffRole" FROM users WHERE id = ?').get(id)
+  })
+  // تاریخچهٔ تغییرات (کارت ۴.۵): جست‌وجو بر اساس متن/موجودیت/کاربر/بازهٔ زمانی؛ فقط مدیر کل.
+  // ردیف‌ها عمداً PII ندارند (بدنهٔ درخواست ذخیره نشده است)؛ actor متنی برای کاربرِ حذف‌شده هم می‌ماند.
+  r.get(A('/audit'), needAdmin, async (ctx) => {
+    const { query } = ctx
+    const limit = Math.min(Math.max(parseInt(query.limit, 10) || 100, 1), 300)
+    const where = [], args = []
+    const q = String(query.q || '').trim().slice(0, 80)
+    if (q) { const like = `%${q.replace(/[\\%_]/g, (c) => '\\' + c)}%`; where.push(`(summary ILIKE ? ESCAPE '\\' OR path ILIKE ? ESCAPE '\\' OR actor ILIKE ? ESCAPE '\\')`); args.push(like, like, like) }
+    if (query.entity) { where.push('entity = ?'); args.push(v.str(query.entity, 'entity', { max: 40 })) }
+    if (query.user) { where.push('user_id = ?'); args.push(v.int(query.user, 'user', { min: 1 })) }
+    const day = /^\d{4}-\d{2}-\d{2}$/
+    if (typeof query.from === 'string' && day.test(query.from)) { where.push('created_at >= ?'); args.push(`${query.from}T00:00:00+03:30`) }
+    if (typeof query.to === 'string' && day.test(query.to)) { const d = new Date(`${query.to}T00:00:00+03:30`); d.setUTCDate(d.getUTCDate() + 1); where.push('created_at < ?'); args.push(d.toISOString()) }
+    return db.prepare(`SELECT id, created_at AS "createdAt", user_id AS "userId", actor, method, path, entity, entity_id AS "entityId", summary
+      FROM audit_log ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`).all(...args, limit)
   })
   const stockCount = async () => {
     const th = (await getSettings(db)).lowStockThreshold

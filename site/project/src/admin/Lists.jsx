@@ -38,6 +38,30 @@ function printInvoice(o) {
   w.document.close()
 }
 
+// برچسب ارسال مرسوله (کارت ۴.۵) در پنجرهٔ جدا؛ اندازهٔ برگهٔ استاندارد ۸×۱۲ سانتی.
+// تلفن/نشانی دقیقاً همان چیزی است که سرور در اختیار این نقش گذاشته (نقش‌های بدون PII ماسک‌شده/خالی می‌بینند).
+function printLabel(o) {
+  const w = window.open('', '_blank', 'width=560,height=800')
+  if (!w) return
+  const items = o.items.map((i) => `${esc(i.name)} ×${fa(i.qty)}`).join(' — ')
+  const payable = o.paymentStatus === 'paid' ? 0 : o.total
+  w.document.write(`<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><title>برچسب ${esc(o.code)}</title><style>
+    @page{size:8cm 12cm;margin:3mm}body{font-family:Tahoma,Vazirmatn,sans-serif;font-size:11px;color:#111;margin:0;padding:2mm;box-sizing:border-box}
+    .hd{display:flex;justify-content:space-between;align-items:center;border-bottom:1.5px solid #111;padding-bottom:2px;margin-bottom:4px}
+    .b{font-size:15px;font-weight:700}.code{font-size:22px;font-weight:700;letter-spacing:1px;text-align:center;border:1.5px solid #111;padding:4px;margin:5px 0}
+    p{margin:2px 0;line-height:1.5}.m{color:#555}.big{font-size:13px;font-weight:700}.itm{border-top:1px dashed #999;margin-top:4px;padding-top:3px}</style></head><body>
+    <div class="hd"><span class="b">آبان — برچسب ارسال</span><span>${esc(shipFa[o.shipMethod] || '')}</span></div>
+    <div class="code">${esc(o.code)}</div>
+    <p class="m">ثبت: ${esc(faDate(o.createdAt))} — وضعیت: ${esc(statusFa[o.status] || o.status)}</p>
+    <p class="big">تحویل‌گیرنده: ${esc(o.name)}</p><p>تلفن: <span dir="ltr">${esc(o.phone || '—')}</span></p>
+    <p><b>نشانی:</b> ${esc([o.province, o.city, o.address].filter(Boolean).join('، ') || '—')}${o.postal ? ` — کد پستی: <span dir="ltr">${esc(o.postal)}</span>` : ''}</p>
+    <p class="big">مبلغ قابل وصول: ${payable ? `${fa(payable)} تومان` : 'پیش‌پرداخت شده'}</p>
+    ${o.note ? `<p><b>توضیح:</b> ${esc(o.note)}</p>` : ''}
+    <p class="itm">${fa(o.items.length)} قلم / ${fa(o.items.reduce((s, i) => s + i.qty, 0))} عدد: ${items}</p>
+    <script>onload=()=>print()</script></body></html>`)
+  w.document.close()
+}
+
 export function Orders({ token, toast, onChanged, perms = [], staffRole = null }) {
   const [st, setSt] = useState('')
   const [q, setQ] = useState('')
@@ -82,6 +106,7 @@ export function Orders({ token, toast, onChanged, perms = [], staffRole = null }
                 : <span>{payStFa[o.paymentStatus] || payStFa.pending}</span>}{o.paymentRef && <span dir="ltr">{o.paymentRef}</span>}{(o.invoiceCompany || o.invoiceEcoCode) && <span>— <b>خریدار حقوقی:</b> {o.invoiceCompany} {o.invoiceEcoCode && <span dir="ltr">({o.invoiceEcoCode})</span>}</span>}</p>
               <ul className="text-[12px]">{o.items.map((i, k) => <li key={k}>{i.name} × {fa(i.qty)} — {fa(i.price)} تومان</li>)}</ul>
               <button type="button" className={`${btn.ghost} mt-2`} onClick={() => printInvoice(o)}>چاپ فاکتور</button>
+              <button type="button" className={`${btn.ghost} mt-2 mr-2`} onClick={() => printLabel(o)}>چاپ برچسب ارسال</button>
             </td></tr>}
           </Fragment>))}
         </Table>)}

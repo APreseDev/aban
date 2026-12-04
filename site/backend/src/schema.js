@@ -564,10 +564,33 @@ ALTER TABLE users ADD CONSTRAINT users_admin_needs_staff_role CHECK (role <> 'ad
 ALTER TABLE users ADD CONSTRAINT users_customer_no_staff_role CHECK (role = 'admin' OR staff_role IS NULL);
 `,
   },
+  {
+    // کارت ۴.۵ (ثبت تغییرات): فقط افزودنی — جدول audit_log برای «چه کسی/چه چیزی/چه زمانی».
+    // عمداً بدون ستونِ بدنهٔ درخواست/پاسخ تا اطلاعات حساس (تلفن/نشانی/مشخصات مالی) بی‌دلیل ذخیره نشود.
+    // user_id با ON DELETE SET NULL می‌ماند؛ actor متنی هم برای ردیف‌های کاربرِ حذف‌شده نگه داشته می‌شود.
+    id: '009_audit_log',
+    sql: `
+CREATE TABLE audit_log (
+  id BIGSERIAL PRIMARY KEY,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  actor TEXT NOT NULL DEFAULT '',
+  method TEXT NOT NULL,
+  path TEXT NOT NULL,
+  entity TEXT NOT NULL DEFAULT '',
+  entity_id BIGINT,
+  summary TEXT NOT NULL DEFAULT '',
+  ip TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_audit_created ON audit_log(created_at DESC);
+CREATE INDEX idx_audit_user ON audit_log(user_id, id DESC);
+CREATE INDEX idx_audit_path ON audit_log(path, id DESC);
+`,
+  },
 ]
 
 // جدول‌هایی که ستون id ندارند (برای افزودن خودکار RETURNING id)
 export const NO_ID_TABLES = new Set(['settings', 'idempotency_keys', 'schema_migrations', 'carts', 'product_specs'])
 
 // ترتیب حذف برای seed:reset (فرزندها قبل از والدها؛ roles والد users است پس بعد از users می‌آید)
-export const ALL_TABLES = ['price_history', 'rate_history', 'service_requests', 'warranties', 'rfqs', 'partner_applications', 'notifications', 'carts', 'product_alerts', 'return_items', 'returns', 'product_files', 'product_questions', 'product_specs', 'proformas', 'otp_codes', 'payments', 'idempotency_keys', 'stock_movements', 'order_items', 'orders', 'reviews', 'product_variants', 'products', 'coupons', 'banners', 'slides', 'contact_messages', 'settings', 'users', 'roles', 'brands', 'categories', 'schema_migrations']
+export const ALL_TABLES = ['price_history', 'rate_history', 'service_requests', 'warranties', 'rfqs', 'partner_applications', 'notifications', 'carts', 'product_alerts', 'return_items', 'returns', 'product_files', 'product_questions', 'product_specs', 'proformas', 'otp_codes', 'payments', 'idempotency_keys', 'stock_movements', 'order_items', 'orders', 'reviews', 'product_variants', 'products', 'coupons', 'banners', 'slides', 'contact_messages', 'settings', 'audit_log', 'users', 'roles', 'brands', 'categories', 'schema_migrations']

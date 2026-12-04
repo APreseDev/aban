@@ -18,6 +18,7 @@ import { registerReturns } from './routes/returns.js'
 import { registerAlerts } from './routes/alerts.js'
 import { registerB2b } from './routes/b2b.js'
 import { routePermission, can, FORBIDDEN } from './permissions.js'
+import { logAudit } from './audit.js'
 
 const gzip = promisify(zlib.gzip)
 
@@ -131,6 +132,12 @@ export function createApp({ db, config, providers }) {
       const ver = version // نسخه‌ای که این پاسخ بر اساس آن ساخته می‌شود (اگر وسط کار تغییر کند، کش نمی‌شود)
       let out
       for (const h of route.handlers) out = await h(ctx)
+      // کارت ۴.۵ — ثبت تغییرات: هر درخواست نوشتنیِ موفقِ /api/admin (ایجاد/ویرایش/حذف) ثبت می‌شود.
+      // فقط «چه کسی / چه عملی / کِی» + شرح کوتاهِ بدون PII ذخیره می‌شود؛ بدنهٔ درخواست ذخیره نمی‌شود.
+      // درخواستِ ناموفق (4xx/5xx) ثبت نمی‌شود چون تغییری رخ نداده است.
+      if (route.path.startsWith('/api/admin') && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && ctx.status < 400 && ctx.user) {
+        await logAudit(db, ctx, { method: req.method, path: route.path })
+      }
       if (req.method !== 'GET' && ctx.status < 400) invalidate()
       if (ctx.rawResponse !== undefined) { res.writeHead(200, { ...headers, 'Content-Type': ctx.rawType || 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }); return res.end(ctx.rawResponse) }
       if (cacheable && ctx.status === 200 && out !== undefined) {
