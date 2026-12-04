@@ -23,16 +23,15 @@ TEST_DATABASE_URL=postgres://aban:aban@localhost:5432/aban_test npm test
 cd site/project && npm run build
 ```
 Last verified before card 4.7: **81/81 tests**, build 616.20 kB (size warning only).
-Card 4.7 (`9c104be`) added tests and endpoint code but **has not been test-run yet**; build passes at 617.70 kB.
+Card 4.7 is **finished and test-run: 82/82 tests pass**, build 617.70 kB (commit that follows `9c104be`).
 
 ## Card status (phase 4)
 | Card | State |
 |---|---|
-| 4.1 dashboard, 4.2 inventory, 4.10 pricing, 4.3 bulk/Excel, 4.4 roles, 4.5 audit/print, 4.6 tickets+chat | done and committed |
-| 4.7 shipping cost + providers | **in progress** (`9c104be`) — see below |
-| 4.8 shipment tracking | not started |
+| 4.1 dashboard, 4.2 inventory, 4.10 pricing, 4.3 bulk/Excel, 4.4 roles, 4.5 audit/print, 4.6 tickets+chat, 4.7 shipping cost + providers | done and committed |
+| 4.8 shipment tracking | **next** |
 | 4.9 multi-warehouse | not started |
-| 4.11 payment gateways | blocked: needs the employer's official gateway accounts/keys |
+| 4.11 payment gateways | implementable parts pending; real connection blocked: needs the employer's official gateway accounts/keys |
 
 ## What card 4.7 already has
 - `site/backend/src/shipping.js` — `quoteShipping()` / `shippingCostFor()`, methods `post|tipax|barbari|pickup`, free-shipping threshold, fallback to the shop's flat fee when the provider fails, pickup always 0.
@@ -41,10 +40,10 @@ Card 4.7 (`9c104be`) added tests and endpoint code but **has not been test-run y
 - Labels for `tipax`/`barbari` in admin/shop order views; `api.test.js` gained shipping tests.
 
 ## What 4.7 still needs
-1. Run `npm test` and fix failures (route-permission matrix may need the new route row; test count will exceed 81).
-2. Decide the real rate source: per-province/city table vs. live API. No real post/tipax/barbari credentials exist yet, so keep `fake` as default and document the required env keys in `site/docs/PROVIDERS.md`.
-3. Admin UI: show/override shipping methods and see `fallback` state; make sure `site/project/src/admin/Settings*` covers the shipping fee/free-shipping fields already used.
-4. Update `site/docs/PHASE-4-STATUS.md`, `EXECUTION_REPORT.md`, `PROGRESS.md`, then commit card 4.7 as done (single focused commit, code + docs).
+1. ~~Run `npm test` and fix failures~~ — done: **82/82**; the new route is not under `/api/admin`, so the 79-route permission matrix is unchanged.
+2. ~~Document the required env keys~~ — done in `site/docs/PROVIDERS.md` (section «ارسال (کارت ۴.۷)»). The real rate source (per-province table vs. live API) still needs employer contracts with post/tipax/barbari — only the `fake` simulator exists.
+3. ~~Admin UI shipping status~~ — done: `Settings.jsx` shows the shipping provider name + honest «نسخه آزمایشی» badge and the fallback rule; checkout shows `fallback` and the test badge too.
+4. ~~Docs + commit~~ — `PHASE-4-STATUS.md`, `PROGRESS.md`, `HANDOFF.md`, `PROVIDERS.md` updated with the commit.
 
 ## Rules of the project
 - Persian (fa-IR) UI text; RTL; prices in Toman, digits may be Persian — reuse `utils/format.js`.

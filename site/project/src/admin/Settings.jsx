@@ -4,9 +4,11 @@ import { btn, Field, Input, Textarea, Check, ImageField } from './kit.jsx'
 
 export default function Settings({ token, toast, onChanged }) {
   const [f, setF] = useState(null)
+  const [prov, setProv] = useState(null) // وضعیت ارائه‌دهندهٔ ارسال (کارت ۴.۷)
   const [errs, setErrs] = useState({})
   const [busy, setBusy] = useState(false)
   useEffect(() => { api('/api/admin/settings', { token }).then(setF).catch((e) => toast(e.message, true)) }, [token, toast])
+  useEffect(() => { api('/api/settings').then((s) => setProv(s.providers || {})).catch(() => {}) }, [])
   if (!f) return <p role="status" className="text-muted">در حال بارگذاری…</p>
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
   const save = async (e) => {
@@ -35,6 +37,15 @@ export default function Settings({ token, toast, onChanged }) {
         <Field label="هزینه ارسال (تومان)" error={errs.shippingFee} hint="۰ = هزینه محاسبه نمی‌شود و متن زیر نمایش داده می‌شود. تحویل حضوری همیشه رایگان است."><Input type="number" min="0" value={f.shippingFee} onChange={set('shippingFee')} /></Field>
         <Field label="ارسال رایگان از مبلغ (تومان)" error={errs.freeShippingFrom} hint="۰ = ارسال رایگان ندارد"><Input type="number" min="0" value={f.freeShippingFrom} onChange={set('freeShippingFrom')} /></Field>
         <Field label="متن توضیح هزینه ارسال" error={errs.shippingText} hint="وقتی هزینه ارسال ۰ است در سبد و پرسش‌های متداول نمایش داده می‌شود" className="sm:col-span-2"><Input value={f.shippingText} onChange={set('shippingText')} placeholder="مثلاً: هزینه ارسال پس از تأیید سفارش اعلام می‌شود" /></Field>
+        {prov?.shipping && (
+          <div className="sm:col-span-2 rounded-md bg-snow p-2.5 text-[12px] leading-6">
+            <b>ارائه‌دهندهٔ محاسبهٔ ارسال:</b> {prov.shipping.label || prov.shipping.name}{' '}
+            {prov.shipping.test
+              ? <strong className="text-primary">— نسخه آزمایشی (شبیه‌ساز)؛ هیچ تماسی با پست/تیپاکس/باربری نمی‌گیرد.</strong>
+              : <strong className="text-green-700">— سرویس واقعی فعال است.</strong>}
+            <div className="text-muted">روش‌های پست/تیپاکس/باربری نرخ را از همین سرویس می‌گیرند؛ اگر در دسترس نباشد، «هزینه ارسال» بالا به‌عنوان نرخ پایه اعمال و در سبد به مشتری اعلام می‌شود. اتصال واقعی با متغیر <code dir="ltr">SHIPPING_PROVIDER</code> در <code dir="ltr">.env</code> انتخاب می‌شود.</div>
+          </div>
+        )}
         <h2 className="border-t border-silver pt-3 text-[14px] font-semibold sm:col-span-2">پرداخت</h2>
         <div><Check label="پرداخت آنلاین فعال باشد" checked={!!f.onlinePayment} onChange={(e) => setF({ ...f, onlinePayment: e.target.checked })} /></div>
         <div><Check label="پرداخت اقساطی (دانا) فعال باشد" checked={!!f.installmentPayment} onChange={(e) => setF({ ...f, installmentPayment: e.target.checked })} /></div>

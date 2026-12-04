@@ -2356,6 +2356,7 @@ test('shipping 4.7: پیش‌نمایش نرخ، ارائه‌دهندهٔ قا�
   assert.equal(by.tipax.cost, Math.round(150000 * 1.7 / 1000) * 1000)
   assert.equal(by.barbari.cost, Math.round(150000 * 2.4 / 1000) * 1000)
   assert.equal(by.pickup.cost, 0)
+  assert.equal(by.pickup.label, SHIP_LABELS.pickup, 'تحویل حضوری را خودِ سایت اضافه می‌کند، نه ارائه‌دهنده')
   assert.equal(q.json.shipping, 150000, 'روش انتخاب‌شده باید در پاسخ باشد')
   // ناحیهٔ خارج از تهران فقط روش‌های غیرپستی را گران‌تر می‌کند
   const q2 = await call('POST', '/api/shipping/quote', { body: { subtotal: 1_000_000, shipMethod: 'tipax', province: 'یزد' } })
@@ -2389,7 +2390,7 @@ test('shipping 4.7: پیش‌نمایش نرخ، ارائه‌دهندهٔ قا�
   const down = { db, providers: { shipping: { name: 'broken', test: false, async quote() { throw new Error('ارتباط برقرار نشد') } } } }
   const f1 = await quoteShipping(down, { subtotal: 1_000_000, shipMethod: 'post' })
   assert.equal(f1.fallback, true)
-  assert.ok(f1.offers.every((o) => o.cost === 150000), 'در حالت بازگشت همهٔ روش‌ها هزینهٔ پایه می‌گیرند')
+  assert.ok(f1.offers.filter((o) => o.method !== 'pickup').every((o) => o.cost === 150000), 'در حالت بازگشت همهٔ روش‌ها هزینهٔ پایه می‌گیرند')
   assert.equal(await shippingCostFor(down, { subtotal: 1_000_000, shipMethod: 'tipax' }), 150000)
   // خروجی نامعتبر ارائه‌دهنده (روش ناشناخته/مبلغ غلط) اصلاً اعتماد نمی‌شود
   const junk = await quoteShipping({ db, providers: { shipping: { name: 'junk', test: false, async quote() { return [{ method: 'drone', cost: 10 }, { method: 'post', cost: 'x' }] } } } }, { subtotal: 1_000_000 })
