@@ -3,7 +3,7 @@ import { formatPrice, toFa, faDateTime } from '../../utils/format.js'
 export const statusFa = { pending: 'در انتظار تأیید', confirmed: 'تأیید شده', shipped: 'ارسال شده', delivered: 'تحویل داده شده', cancelled: 'لغو شده' }
 export const payFa = { cash: 'نقدی (هماهنگی تلفنی)', online: 'پرداخت آنلاین', installment: 'اقساطی (دانا)' }
 export const payStFa = { pending: 'در انتظار پرداخت', paid: 'پرداخت‌شده', failed: 'پرداخت ناموفق' }
-export const shipFa = { post: 'ارسال به نشانی', pickup: 'تحویل حضوری از فروشگاه' }
+export const shipFa = { post: 'ارسال به نشانی', tipax: 'تیپاکس', barbari: 'باربری', pickup: 'تحویل حضوری از فروشگاه' }
 
 // جزئیات سفارش + فاکتور قابل چاپ (دکمهٔ «چاپ فاکتور»)
 export default function OrderDetails({ o, siteName }) {

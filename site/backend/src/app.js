@@ -40,7 +40,7 @@ export function createApp({ db, config, providers }) {
   registerCatalog(router, { db, config })
   registerPublic(router, { db, config, needUser, providers })
   registerAuthOtp(router, { db, config, needUser, providers })
-  registerInvoices(router, { db, config, needUser })
+  registerInvoices(router, { db, config, needUser, providers })
   registerPayments(router, { db, config, providers, needAdmin })
   registerQa(router, { db, config, needUser, needAdmin })
   registerReturns(router, { db, config, providers, needUser, needAdmin })

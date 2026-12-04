@@ -21,6 +21,8 @@ export function loadConfig(env = process.env) {
       installment: env.INSTALLMENT_PROVIDER || 'fake',
       sms: env.SMS_PROVIDER || 'fake',
       email: env.EMAIL_PROVIDER || 'fake',
+      // ارسال (پست/تیپاکس/باربری) — کارت ۴.۷؛ پیش‌فرض شبیه‌سازِ آزمایشی تا سرویس واقعی تهیه شود
+      shipping: env.SHIPPING_PROVIDER || 'fake',
     },
     // روی production ارائه‌دهندهٔ فیک بدون این پرچم بالا نمی‌آید (هر کسی می‌توانست «پرداخت موفق» بزند)
     allowFakeProviders: env.ALLOW_FAKE_PROVIDERS === 'true',
@@ -59,6 +61,7 @@ export function loadConfig(env = process.env) {
       service: { windowMs: 60 * 60_000, max: 10 },
       ticket: { windowMs: 60 * 60_000, max: 10 },
       ticketMsg: { windowMs: 60 * 60_000, max: 60 },
+      shipQuote: { windowMs: 60_000, max: 60 },
     },
     bodyLimit: 100 * 1024,
     // کش پاسخ‌های عمومی کاتالوگ در حافظه (با هر تغییر/سفارش فوراً باطل می‌شود؛ این مدت فقط برای تغییرهای پس‌زمینه مثل نرخ دلار است)

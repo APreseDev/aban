@@ -2,7 +2,8 @@ import { HttpError, limiter } from '../http.js'
 import { v } from '../validate.js'
 import { getSettings } from '../settings.js'
 import { checkCoupon } from '../coupons.js'
-import { priceCart, shippingFor, parseBuyerInfo, discountFor } from '../pricing.js'
+import { priceCart, parseBuyerInfo, discountFor } from '../pricing.js'
+import { shippingCostFor, SHIP_METHODS } from '../shipping.js'
 
 // پیش‌فاکتور (قیمت‌گذاری بدون ثبت سفارش و بدون کسر موجودی) و فاکتور قابل چاپ.
 // مالیات بر ارزش افزوده: قیمت‌ها «با احتساب مالیات» فرض می‌شوند و فقط سهم آن از مبلغ کل نمایش داده می‌شود.
@@ -11,7 +12,7 @@ const vatOf = (total, pct) => (pct > 0 ? Math.round((total * pct) / (100 + pct))
 
 const sellerOf = (st) => ({ name: st.sellerName, economicCode: st.sellerEconomicCode, nationalId: st.sellerNationalId, regNo: st.sellerRegNo, postal: st.sellerPostal, phone: st.phone1, address: st.address })
 
-export function registerInvoices(r, { db, config, needUser }) {
+export function registerInvoices(r, { db, config, needUser, providers }) {
   const limit = limiter(config.limits.proforma, 'proforma')
   const trackLimit = limiter(config.limits.track, 'track')
 
@@ -21,12 +22,13 @@ export function registerInvoices(r, { db, config, needUser }) {
     const name = v.str(c.name, 'name', { max: 80, label: 'نام' })
     const phone = v.phone(c.phone)
     const buyer = parseBuyerInfo(c)
-    const shipMethod = b.shipMethod === 'pickup' ? 'pickup' : 'post'
+    const shipMethod = SHIP_METHODS.includes(b.shipMethod) ? b.shipMethod : 'post'
     const { lines, subtotal } = await priceCart(db, b.items, { requireStock: false, discountPercent: await discountFor(db, ctx.user) })
     let discount = 0, coupon = ''
     if (b.coupon != null && String(b.coupon).trim() !== '') { const cp = await checkCoupon(db, b.coupon, subtotal); discount = cp.discount; coupon = cp.code }
     const st = await getSettings(db)
-    const shipping = shippingFor(st, subtotal, shipMethod)
+    // کارت ۴.۷: هزینهٔ ارسال پیش‌فاکتور هم از همان لایهٔ ارائه‌دهنده می‌آید (بدون مقصد = نرخ پایه)
+    const shipping = await shippingCostFor({ db, config, providers }, { subtotal, shipMethod })
     const total = subtotal - discount + shipping
     const id = Number((await db.prepare("INSERT INTO proformas (code, user_id, name, phone, company, eco_code, national_id, items, subtotal, discount, shipping, total, coupon, valid_until) VALUES ('', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, now() + (? * interval '1 day'))")
       .run(ctx.user?.id ?? null, name, phone, buyer.company, buyer.economicCode, buyer.nationalId, JSON.stringify(lines), subtotal, discount, shipping, total, coupon, st.proformaDays)).lastInsertRowid)

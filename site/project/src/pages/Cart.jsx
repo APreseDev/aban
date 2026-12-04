@@ -28,7 +28,7 @@ function Checkout({ items, opts, payable, onDone }) {
   const { user, token } = useAuth()
   const { site, syncStock } = useData()
   const idem = useRef(null) // {sig, key}: کلید یکتای سفارش؛ تکرار همان درخواست (دوبار کلیک/قطع و وصل) سفارش دوباره نمی‌سازد
-  const { shipMethod, setShipMethod, payment, setPayment, coupon } = opts
+  const { shipMethod, setShipMethod, payment, setPayment, coupon, subtotal, quotes, setQuotes } = opts
   const prov = site.providers || {}
   const [months, setMonths] = useState(null)
   const [buyer, setBuyer] = useState({ company: '', economicCode: '', nationalId: '' })
@@ -51,6 +51,23 @@ function Checkout({ items, opts, payable, onDone }) {
   }, [token])
   const on = (k) => (e) => { setF({ ...f, [k]: e.target.value }); if (err[k]) setErr({ ...err, [k]: undefined }) }
   const pickup = shipMethod === 'pickup'
+
+  // کارت ۴.۷ — پیش‌نمایش هزینهٔ ارسال از سرور (ارائه‌دهندهٔ قابل تعویض)؛ با تأخیر کوتاه تا تایپِ نشانی
+  useEffect(() => {
+    if (typeof setQuotes !== 'function') return undefined
+    let off = false
+    const h = setTimeout(() => {
+      api('/api/shipping/quote', { method: 'POST', body: { subtotal, province: f.province, city: f.city } })
+        .then((r) => { if (!off) setQuotes(r) })
+        .catch(() => { if (!off) setQuotes((q) => q ?? null) }) // پیش‌نمایش شکست خورد؛ همان نمایش قدیمی می‌ماند
+    }, 300)
+    return () => { off = true; clearTimeout(h) }
+  }, [subtotal, f.province, f.city, setQuotes])
+  // اگر روشِ انتخاب‌شده دیگر پیشنهاد نشود (یا تحویل حضوری در تنظیمات موجود نباشد)، اولین روشِ معتبر انتخاب می‌شود
+  useEffect(() => {
+    const offers = (quotes?.offers || []).filter((o) => o.available !== false && (o.method !== 'pickup' || site.address))
+    if (offers.length && !offers.some((o) => o.method === shipMethod)) setShipMethod?.(offers[0].method)
+  }, [quotes, site.address, shipMethod, setShipMethod])
 
   const submit = async (e) => {
     e.preventDefault(); setMsg('')
@@ -102,11 +119,15 @@ function Checkout({ items, opts, payable, onDone }) {
       {field('phone', 'شماره موبایل', { dir: 'ltr', inputMode: 'tel', placeholder: '09123456789' })}
       {field('email', 'ایمیل (اختیاری؛ برای اعلان وضعیت سفارش)', { dir: 'ltr', type: 'email', inputMode: 'email', autoComplete: 'email' })}
       <fieldset>
-        <legend className="mb-1 text-[13px] font-medium">روش ارسال</legend>
+        <legend className="mb-1 flex items-center gap-2 text-[13px] font-medium">روش ارسال {quotes?.provider?.test && <TestBadge />}</legend>
         <div className="grid gap-2">
-          <Radio name="ship" value="post" cur={shipMethod} onChange={setShipMethod}>ارسال به نشانی شما</Radio>
-          {site.address && <Radio name="ship" value="pickup" cur={shipMethod} onChange={setShipMethod}>تحویل حضوری از فروشگاه (بدون هزینه ارسال)</Radio>}
+          {(quotes?.offers || [{ method: 'post', label: 'ارسال به نشانی شما' }]).filter((o) => o.available !== false && (o.method !== 'pickup' || site.address)).map((o) => (
+            <Radio key={o.method} name="ship" value={o.method} cur={shipMethod} onChange={setShipMethod}>
+              {o.method === 'pickup' ? 'تحویل حضوری از فروشگاه (بدون هزینه ارسال)' : <>{o.label}{o.eta ? <span className="text-muted"> — {o.eta}</span> : null}</>}
+            </Radio>
+          ))}
         </div>
+        {quotes?.fallback && <p className="mt-1 text-[12px] text-muted">سرویس محاسبهٔ ارسال در دسترس نیست؛ هزینهٔ پایهٔ فروشگاه نمایش داده می‌شود.</p>}
       </fieldset>
       <div className="grid grid-cols-2 gap-3">{field('province', 'استان (اختیاری)')}{field('city', 'شهر')}</div>
       {!pickup && <>
@@ -188,6 +209,8 @@ export default function Cart() {
   useEffect(() => { if (online && items.length) syncStock?.(items.map((i) => i.productId)) }, [online]) // eslint-disable-line react-hooks/exhaustive-deps
   const [done, setDone] = useState(null)
   const [shipMethod, setShipMethod] = useState('post')
+  // کارت ۴.۷ — پیش‌نمایش نرخ‌های ارسال از سرور (فراخوانی داخل Checkout با نشانی مشتری)
+  const [quotes, setQuotes] = useState(null)
   const [payment, setPayment] = useState('cash')
   const [code, setCode] = useState('')
   const [coupon, setCoupon] = useState(null) // { code, discount }
@@ -211,7 +234,9 @@ export default function Cart() {
 
   const discount = coupon?.discount || 0
   const freeFrom = site.freeShippingFrom || 0
-  const shipFee = shipMethod === 'pickup' || (freeFrom > 0 && total >= freeFrom) ? 0 : site.shippingFee || 0
+  // تا وقتی پیش‌نمایش نرخ نرسیده، همان منطق قدیمی (هزینهٔ پایهٔ تنظیمات) نمایش داده می‌شود
+  const quoted = quotes?.offers?.find((o) => o.method === shipMethod && o.available !== false)
+  const shipFee = quoted ? quoted.cost : (shipMethod === 'pickup' || (freeFrom > 0 && total >= freeFrom) ? 0 : site.shippingFee || 0)
   const payable = total - discount + shipFee
 
   if (done) {
@@ -274,14 +299,15 @@ export default function Cart() {
                 {pct > 0 && <p className="rounded-md bg-green-50 p-2 text-[12px] text-green-800">قیمت ویژهٔ {partner.segmentText} ({toFa(pct)}٪) اعمال شده است.</p>}
                 <div className="flex justify-between"><dt>جمع کالاها</dt><dd>{formatPrice(total)}</dd></div>
                 {discount > 0 && <div className="flex justify-between text-green-700"><dt>تخفیف</dt><dd>−{formatPrice(discount)}</dd></div>}
-                <div className="flex justify-between"><dt>هزینه ارسال</dt><dd className="text-end">{shipMethod === 'pickup' ? 'رایگان' : shipFee > 0 ? formatPrice(shipFee) : freeFrom > 0 && total >= freeFrom ? 'رایگان' : (site.shippingText || 'هنگام تأیید سفارش اعلام می‌شود')}</dd></div>
+                <div className="flex justify-between"><dt>هزینه ارسال ({quoted?.label || (shipMethod === 'pickup' ? 'تحویل حضوری' : 'ارسال')})</dt><dd className="text-end">{shipMethod === 'pickup' ? 'رایگان' : shipFee > 0 ? formatPrice(shipFee) : freeFrom > 0 && total >= freeFrom ? 'رایگان' : (site.shippingText || 'هنگام تأیید سفارش اعلام می‌شود')}</dd></div>
+                {quoted?.eta && shipFee > 0 && <p className="text-[12px] text-muted">زمان تقریبی تحویل: {quoted.eta}</p>}
                 {freeFrom > 0 && shipMethod !== 'pickup' && total < freeFrom && <p className="text-[12px] text-muted">با خرید {formatPrice(freeFrom - total)} بیشتر، ارسال رایگان می‌شود.</p>}
                 <div className="flex justify-between border-t border-silver/60 pt-2 text-[15px] font-semibold"><dt>مبلغ قابل پرداخت</dt><dd>{formatPrice(payable)}</dd></div>
               </dl>
               {online ? (
                 legacy ? <p role="alert" className="text-[13px] text-primary">برخی کالاهای سبد قدیمی‌اند؛ لطفاً سبد را خالی و دوباره اضافه کنید.</p>
                   : soldOut.length ? <p role="alert" className="text-[13px] text-primary">کالای ناموجود در سبد است؛ برای ادامه آن را حذف کنید.</p>
-                  : <Checkout items={items} payable={payable} opts={{ shipMethod, setShipMethod, payment, setPayment, coupon }} onDone={(o, customer, extra) => { setDone({ order: o, customer, items, payment, expected: payable, ...extra }); dispatch({ type: 'clear' }) }} />
+                  : <Checkout items={items} payable={payable} opts={{ shipMethod, setShipMethod, payment, setPayment, coupon, subtotal: total, quotes, setQuotes }} onDone={(o, customer, extra) => { setDone({ order: o, customer, items, payment, expected: payable, ...extra }); dispatch({ type: 'clear' }) }} />
               ) : (
                 <>
                   <Button className="w-full" disabled>ثبت سفارش (در دسترس نیست)</Button>

@@ -10,7 +10,8 @@ import { buildSitemap, buildRobots } from '../sitemap.js'
 import { publicRate } from '../rate.js'
 import { publicInstagram } from '../instagram.js'
 import { fire, notifyOrderStatus } from '../notify.js'
-import { priceCart, shippingFor, parseBuyerInfo, discountFor } from '../pricing.js'
+import { priceCart, parseBuyerInfo, discountFor } from '../pricing.js'
+import { quoteShipping, shippingCostFor, SHIP_METHODS } from '../shipping.js'
 import { hashPassword, verifyPassword, signToken, pwStamp } from '../auth.js'
 
 const esc = (s) => s.replace(/[\\%_]/g, (c) => '\\' + c)
@@ -23,6 +24,7 @@ export function registerPublic(r, { db, config, needUser, providers }) {
   const orderLimit = limiter(L.orders, 'orders')
   const contactLimit = limiter(L.contact, 'contact')
   const reviewLimit = limiter(L.reviews, 'reviews')
+  const shipQuoteLimit = limiter(L.shipQuote, 'shipquote')
 
   // سفارش‌ها را با اقلامشان (یک پرسش برای همه) سریالایز می‌کند
   const withItems = async (orders) => {
@@ -54,7 +56,7 @@ export function registerPublic(r, { db, config, needUser, providers }) {
   r.get('/api/brands', () => db.prepare('SELECT id, name, logo FROM brands ORDER BY name').all())
 
   r.get('/api/slides', async () => (await db.prepare('SELECT * FROM slides WHERE active = 1 ORDER BY sort, id').all()).map(serializeSlide))
-  r.get('/api/settings', async () => ({ ...(await publicSettings(db)), ...(await publicRate(db)), ...(await publicInstagram(db)), providers: Object.fromEntries(Object.entries(providers).map(([k, x]) => [k, { name: x.name, test: !!x.test }])) }))
+  r.get('/api/settings', async () => ({ ...(await publicSettings(db)), ...(await publicRate(db)), ...(await publicInstagram(db)), providers: Object.fromEntries(Object.entries(providers).map(([k, x]) => [k, { name: x.name, test: !!x.test, ...(x.label ? { label: x.label } : {}) }])) }))
   r.get('/api/banners', async () => (await db.prepare('SELECT * FROM banners WHERE active = 1 ORDER BY sort, id').all()).map(serializeBanner))
 
   // موجودی/قیمت زندهٔ چند کالا (برای سبد خرید) — خیلی سبک‌تر از دانلود دوبارهٔ کل کاتالوگ
@@ -121,6 +123,20 @@ export function registerPublic(r, { db, config, needUser, providers }) {
   })
 
   /* ---------- سفارش ---------- */
+  // کارت ۴.۷ — پیش‌نمایش هزینهٔ ارسال (پست/تیپاکس/باربری/تحویل حضوری) از ارائه‌دهندهٔ قابل تعویض.
+  // مبلغ نهایی هنگام ثبت سفارش دوباره سمت سرور محاسبه می‌شود؛ اینجا فقط پیش‌نمایش است.
+  r.post('/api/shipping/quote', shipQuoteLimit, async (ctx) => {
+    const b = v.obj(ctx.body)
+    const subtotal = v.int(b.subtotal, 'subtotal', { min: 0, label: 'مبلغ' })
+    const shipMethod = b.shipMethod == null || b.shipMethod === '' ? 'post' : String(b.shipMethod)
+    if (!SHIP_METHODS.includes(shipMethod)) throw new HttpError(400, 'روش ارسال نامعتبر است.', { shipMethod: 'نامعتبر' })
+    const province = v.optStr(b.province, 'province', { max: 60, label: 'استان' })
+    const city = v.optStr(b.city, 'city', { max: 60, label: 'شهر' })
+    const q = await quoteShipping({ db, config, providers }, { subtotal, shipMethod, province, city })
+    const selected = q.offers.find((o) => o.method === shipMethod)
+    return { ...q, method: shipMethod, shipping: selected?.cost ?? 0 }
+  })
+
   // کلید یکتای ثبت سفارش (Idempotency-Key): اگر مشتری دوبار کلیک کند یا اینترنت قطع و وصل شود و درخواست تکرار شود،
   // همان سفارشِ قبلی برمی‌گردد و سفارش و کسر موجودی دوباره انجام نمی‌شود. کلیدها در دیتابیس نگه‌داری می‌شوند
   // (با ری‌استارت و چند نمونه سرور هم کار می‌کند)؛ درخواست‌های هم‌زمانِ هم‌کلید روی کلید یکتا منتظر می‌مانند.
@@ -147,7 +163,7 @@ export function registerPublic(r, { db, config, needUser, providers }) {
     }
     if (customer.email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(customer.email)) throw new HttpError(400, 'ایمیل نامعتبر است.', { email: 'ایمیل نامعتبر است.' })
     const shipMethod = b.shipMethod == null || b.shipMethod === '' ? 'post' : b.shipMethod
-    if (!['post', 'pickup'].includes(shipMethod)) throw new HttpError(400, 'روش ارسال نامعتبر است.', { shipMethod: 'نامعتبر' })
+    if (!SHIP_METHODS.includes(shipMethod)) throw new HttpError(400, 'روش ارسال نامعتبر است.', { shipMethod: 'نامعتبر' })
     const payment = b.payment == null || b.payment === '' ? 'cash' : b.payment
     if (!['cash', 'online', 'installment'].includes(payment)) throw new HttpError(400, 'روش پرداخت نامعتبر است.', { payment: 'نامعتبر' })
     const province = v.optStr(c.province, 'province', { max: 60, label: 'استان' })
@@ -178,7 +194,8 @@ export function registerPublic(r, { db, config, needUser, providers }) {
         await useCoupon(db, cp.id)
       }
       const st = await getSettings(db)
-      const shipping = shippingFor(st, subtotal, shipMethod)
+      // هزینهٔ ارسال سمت سرور و از ارائه‌دهندهٔ ارسال گرفته می‌شود (کارت ۴.۷)؛ مقدارِ ارسالیِ کلاینت هرگز ملاک نیست.
+      const shipping = await shippingCostFor({ db, config, providers }, { subtotal, shipMethod, province, city: customer.city })
       total = subtotal - discount + shipping
       if (payment === 'online' && !st.onlinePayment) throw new HttpError(400, 'پرداخت آنلاین فعال نیست.', { payment: 'پرداخت آنلاین فعال نیست.' })
       if (payment === 'installment') {

@@ -2,8 +2,9 @@ import { loadPayment } from './payment/index.js'
 import { loadInstallment } from './installment/index.js'
 import { loadSms } from './sms/index.js'
 import { loadEmail } from './email/index.js'
+import { loadShipping } from './shipping/index.js'
 
-// همهٔ ارائه‌دهنده‌ها را بر اساس config.providers بارگذاری می‌کند؛ خروجی: { payment, installment, sms }
+// همهٔ ارائه‌دهنده‌ها را بر اساس config.providers بارگذاری می‌کند؛ خروجی: { payment, installment, sms, email, shipping }
 export async function loadProviders(config) {
   const p = config.providers
   const providers = {
@@ -11,6 +12,7 @@ export async function loadProviders(config) {
     installment: await loadInstallment(p.installment),
     sms: await loadSms(p.sms),
     email: await loadEmail(p.email ?? 'none'),
+    shipping: await loadShipping(p.shipping),
   }
   // ارائه‌دهندهٔ فیک روی سرور واقعی یعنی هر کسی می‌تواند «پرداخت موفق» را خودش بزند؛ باید آگاهانه روشن شده باشد.
   const fakes = Object.entries(providers).filter(([, x]) => x.test).map(([k]) => k)

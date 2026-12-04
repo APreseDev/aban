@@ -12,6 +12,7 @@ import { ROUTE_PERMISSIONS, PERMISSIONS, ROLES, can, permsFor, canTransition, ma
 import { runAlerts, runCartReminders } from '../src/alerts.js'
 import { flushNotifications } from '../src/notify.js'
 import { loadProviders } from '../src/providers/index.js'
+import { quoteShipping, shippingCostFor, SHIP_METHODS, SHIP_LABELS } from '../src/shipping.js'
 
 try { process.loadEnvFile?.('.env') } catch { /* .env اختیاری است */ }
 const TEST_DB_URL = process.env.TEST_DATABASE_URL
@@ -2332,3 +2333,73 @@ test('G11: تیکت و چت پشتیبانی — اتصال درست به مشت
   assert.equal(Number((await db.prepare('SELECT COUNT(*) n FROM tickets WHERE user_id IS NOT NULL').get()).n), 2)
   assert.equal((await call('GET', '/api/admin/tickets?q=گارانتی', { token: s.support.token })).json.length, 1, 'جست‌وجوی مدیر باید تیکت درست را بیاورد')
 })
+
+test('shipping 4.7: پیش‌نمایش نرخ، ارائه‌دهندهٔ قابل تعویض با برچسب آزمایشی، هزینهٔ سمت سرور و بازگشت امن', async (t) => {
+  const { call, close, db, providers } = await boot(); t.after(close)
+  const admin = await adminLogin(call)
+
+  // ۱) برچسب صادقانه: ارائه‌دهندهٔ فعلی «آزمایشی» است و همین برچسب به کلاینت هم می‌رسد
+  assert.equal(providers.shipping.test, true, 'شبیه‌ساز ارسال باید test=true باشد')
+  const s0 = await call('GET', '/api/settings')
+  assert.equal(s0.json.providers.shipping.name, 'fake')
+  assert.equal(s0.json.providers.shipping.test, true)
+
+  // ۲) نرخ پایهٔ فروشگاه → پست عین هزینهٔ پایه؛ تیپاکس/باربری ضریب خودشان را دارند
+  assert.equal((await call('PUT', '/api/admin/settings', { token: admin, body: { shippingFee: 150000, freeShippingFrom: 0 } })).json.shippingFee, 150000)
+  const q = await call('POST', '/api/shipping/quote', { body: { subtotal: 1_000_000 } })
+  assert.equal(q.status, 200, JSON.stringify(q.json))
+  assert.equal(q.json.provider.name, 'fake'); assert.equal(q.json.provider.test, true); assert.equal(q.json.fallback, false)
+  const by = Object.fromEntries(q.json.offers.map((o) => [o.method, o]))
+  for (const m of SHIP_METHODS) assert.ok(by[m], `روش ${m} باید در پیش‌نمایش باشد`)
+  assert.equal(by.post.cost, 150000, 'پست باید همان هزینهٔ پایه باشد (رفتار قدیمی حفظ شود)')
+  assert.equal(by.post.label, 'پست پیشتاز', 'برچسب روش را ارائه‌دهنده می‌دهد (برچسب فروشگاه جایگزین است)')
+  assert.equal(by.tipax.cost, Math.round(150000 * 1.7 / 1000) * 1000)
+  assert.equal(by.barbari.cost, Math.round(150000 * 2.4 / 1000) * 1000)
+  assert.equal(by.pickup.cost, 0)
+  assert.equal(q.json.shipping, 150000, 'روش انتخاب‌شده باید در پاسخ باشد')
+  // ناحیهٔ خارج از تهران فقط روش‌های غیرپستی را گران‌تر می‌کند
+  const q2 = await call('POST', '/api/shipping/quote', { body: { subtotal: 1_000_000, shipMethod: 'tipax', province: 'یزد' } })
+  assert.equal(q2.json.offers.find((o) => o.method === 'post').cost, 150000)
+  assert.equal(q2.json.offers.find((o) => o.method === 'tipax').cost, Math.round(150000 * 1.7 * 1.15 / 1000) * 1000)
+  assert.equal(q2.json.method, 'tipax')
+
+  // ۳) سیاست فروشگاه (ارسال رایگان) بر نرخ ارائه‌دهنده مقدم است
+  await call('PUT', '/api/admin/settings', { token: admin, body: { freeShippingFrom: 2_000_000 } })
+  const q3 = await call('POST', '/api/shipping/quote', { body: { subtotal: 3_000_000 } })
+  assert.equal(q3.json.free, true); assert.ok(q3.json.offers.every((o) => o.cost === 0))
+  await call('PUT', '/api/admin/settings', { token: admin, body: { freeShippingFrom: 0 } })
+
+  // ۴) ورودی خراب رد می‌شود
+  assert.equal((await call('POST', '/api/shipping/quote', { body: { subtotal: 1000, shipMethod: 'drone' } })).status, 400)
+  assert.equal((await call('POST', '/api/shipping/quote', { body: { subtotal: -5 } })).status, 400)
+
+  // ۵) ثبت سفارش با روش جدید: هزینه سمت سرور و از همان ارائه‌دهنده می‌آید
+  const p = await db.prepare("SELECT id FROM products WHERE slug = 'mock-faucet-black'").get()
+  const o = await call('POST', '/api/orders', { body: { customer, items: [{ productId: p.id, qty: 1 }], shipMethod: 'tipax' } })
+  assert.equal(o.status, 201, JSON.stringify(o.json))
+  assert.equal(o.json.shipping, Math.round(150000 * 1.7 / 1000) * 1000, 'هزینهٔ سفارش باید نرخ ارائه‌دهنده باشد')
+  assert.equal(o.json.total, o.json.subtotal + o.json.shipping)
+  assert.equal((await db.prepare('SELECT ship_method FROM orders WHERE id = ?').get(o.json.id)).ship_method, 'tipax')
+  assert.equal((await call('POST', '/api/orders', { body: { customer, items: [{ productId: p.id, qty: 1 }], shipMethod: 'drone' } })).status, 400)
+  // تحویل حضوری همچنان صفر و بدون اتصال به سرویس
+  const pk = await call('POST', '/api/orders', { body: { customer: { name: 'علی', phone: '09123456789', city: 'یزد' }, items: [{ productId: p.id, qty: 1 }], shipMethod: 'pickup' } })
+  assert.equal(pk.status, 201); assert.equal(pk.json.shipping, 0)
+
+  // ۶) خرابی سرویس ارسال نباید سفارش را بشکند: بازگشت امن به هزینهٔ پایهٔ تنظیمات
+  const down = { db, providers: { shipping: { name: 'broken', test: false, async quote() { throw new Error('ارتباط برقرار نشد') } } } }
+  const f1 = await quoteShipping(down, { subtotal: 1_000_000, shipMethod: 'post' })
+  assert.equal(f1.fallback, true)
+  assert.ok(f1.offers.every((o) => o.cost === 150000), 'در حالت بازگشت همهٔ روش‌ها هزینهٔ پایه می‌گیرند')
+  assert.equal(await shippingCostFor(down, { subtotal: 1_000_000, shipMethod: 'tipax' }), 150000)
+  // خروجی نامعتبر ارائه‌دهنده (روش ناشناخته/مبلغ غلط) اصلاً اعتماد نمی‌شود
+  const junk = await quoteShipping({ db, providers: { shipping: { name: 'junk', test: false, async quote() { return [{ method: 'drone', cost: 10 }, { method: 'post', cost: 'x' }] } } } }, { subtotal: 1_000_000 })
+  assert.equal(junk.fallback, true)
+  // ارائه‌دهندهٔ ناموجود (مثلاً کانفیگ دست‌نخورده) هم بازگشت امن دارد
+  const none = await quoteShipping({ db, providers: {} }, { subtotal: 1_000_000 })
+  assert.equal(none.fallback, true)
+  assert.equal(none.provider.name, 'none')
+  // حالت واقعی سالم: هیچ بازگشتی در کار نیست
+  const ok = await quoteShipping({ db, providers }, { subtotal: 1_000_000, shipMethod: 'post' })
+  assert.equal(ok.fallback, false)
+})
+

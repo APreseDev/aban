@@ -18,7 +18,7 @@ const Loading = () => <p role="status" className="text-muted">در حال بار
 
 const payFa = { cash: 'نقدی', online: 'آنلاین', installment: 'اقساطی' }
 const payStFa = { pending: 'در انتظار پرداخت', paid: 'پرداخت‌شده', failed: 'ناموفق' }
-const shipFa = { post: 'ارسال به نشانی', pickup: 'تحویل حضوری' }
+const shipFa = { post: 'ارسال به نشانی', tipax: 'تیپاکس', barbari: 'باربری', pickup: 'تحویل حضوری' }
 const esc = (x) => String(x ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 
 // فاکتور چاپی در پنجرهٔ جدا (چاپ فقط خود فاکتور را می‌گیرد)
