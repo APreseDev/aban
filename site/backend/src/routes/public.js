@@ -22,8 +22,6 @@ import { hashPassword, verifyPassword, signToken, verifyToken, pwStamp, needsReh
 import * as mfa from '../mfa.js'
 import { logAudit } from '../audit.js'
 
-const esc = (s) => s.replace(/[\\%_]/g, (c) => '\\' + c)
-
 export function registerPublic(r, { db, config, needUser, providers }) {
   const L = config.limits
   const authLimit = limiter(L.auth, 'auth')
