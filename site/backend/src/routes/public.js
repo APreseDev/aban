@@ -5,6 +5,7 @@ import { PRODUCT_SELECT, variantsFor, serializeProduct, serializeOrder, serializ
 import { tx, isUnique } from '../db.js'
 import { publicSettings, getSettings } from '../settings.js'
 import { checkCoupon, useCoupon } from '../coupons.js'
+import * as loyalty from '../loyalty.js'
 import { adjustStock, setOrderStatus } from '../stock.js'
 import { buildSitemap, buildRobots } from '../sitemap.js'
 import { publicRate } from '../rate.js'
@@ -144,6 +145,13 @@ export function registerPublic(r, { db, config, needUser, providers }) {
     return session(await db.prepare('SELECT * FROM users WHERE id = ?').get(u.id))
   })
 
+  // امتیاز باشگاه مشتریان (کارت ۶.۱): مانده و تاریخچهٔ کاربر + قوانین جاری
+  r.get('/api/points/mine', needUser, async ({ user }) => {
+    const [balance, rules] = [await loyalty.balanceFor(db, user.id), await loyalty.rulesFor(db)]
+    const transactions = await db.prepare(`SELECT id, order_id AS "orderId", delta, reason, note, created_at AS "createdAt", expires_at AS "expiresAt" FROM point_transactions WHERE user_id = ? ORDER BY id DESC LIMIT 100`).all(user.id)
+    return { balance, ...rules, transactions }
+  })
+
   /* ---------- سفارش ---------- */
   // کارت ۴.۷ — پیش‌نمایش هزینهٔ ارسال (پست/تیپاکس/باربری/تحویل حضوری) از ارائه‌دهندهٔ قابل تعویض.
   // مبلغ نهایی هنگام ثبت سفارش دوباره سمت سرور محاسبه می‌شود؛ اینجا فقط پیش‌نمایش است.
@@ -215,10 +223,23 @@ export function registerPublic(r, { db, config, needUser, providers }) {
         discount = cp.discount; couponCode = cp.code
         await useCoupon(db, cp.id)
       }
+      // کارت ۶.۱ — مصرف امتیاز: فقط کاربرِ واردشده؛ سمت سرور از دفترکل چک می‌شود؛
+      // سقف تخفیف امتیاز درصدی از مبلغ کالاها پس از کد تخفیف است. مهمان: b.points نادیده گرفته می‌شود.
+      let pointsUsed = 0, pointsDiscount = 0
+      if (ctx.user && Number(b.points) > 0) {
+        const rules = await loyalty.rulesFor(db)
+        if (!rules.value) throw new HttpError(400, 'امتیاز اکنون قابل استفاده نیست.', { points: 'غیرفعال' })
+        const balance = await loyalty.balanceFor(db, ctx.user.id)
+        const cap = Math.floor(((subtotal - discount) * rules.maxPercent) / 100)
+        const maxPoints = Math.min(balance, Math.floor(cap / rules.value))
+        pointsUsed = v.int(b.points, 'points', { min: 1, max: 1_000_000, label: 'امتیاز' })
+        if (pointsUsed > maxPoints) throw new HttpError(400, `حداکثر ${maxPoints.toLocaleString('fa-IR')} امتیاز برای این سفارش قابل استفاده است.`, { points: 'بیش از سقف یا مانده' })
+        pointsDiscount = pointsUsed * rules.value
+      }
       const st = await getSettings(db)
       // هزینهٔ ارسال سمت سرور و از ارائه‌دهندهٔ ارسال گرفته می‌شود (کارت ۴.۷)؛ مقدارِ ارسالیِ کلاینت هرگز ملاک نیست.
       const shipping = await shippingCostFor({ db, config, providers }, { subtotal, shipMethod, province, city: customer.city })
-      total = subtotal - discount + shipping
+      total = subtotal - discount - pointsDiscount + shipping
       if (payment === 'online' && !st.onlinePayment) throw new HttpError(400, 'پرداخت آنلاین فعال نیست.', { payment: 'پرداخت آنلاین فعال نیست.' })
       if (payment === 'installment') {
         if (!st.installmentPayment) throw new HttpError(400, 'پرداخت اقساطی فعال نیست.', { payment: 'پرداخت اقساطی فعال نیست.' })
@@ -229,10 +250,15 @@ export function registerPublic(r, { db, config, needUser, providers }) {
         .run(ctx.user?.id ?? null, customer.name, customer.phone, customer.city, customer.address, customer.note, total, province, postalRaw, shipMethod, payment, shipping, discount, couponCode, installmentMonths, buyer.company, buyer.economicCode, buyer.nationalId, customer.email)).lastInsertRowid)
       const code = `AB${100000 + id}`
       await db.prepare('UPDATE orders SET code = ? WHERE id = ?').run(code, id)
+      // کارت ۶.۱ — کسر امتیاز مصرف‌شده در دفترکل (داخل همان تراکنش سفارش)
+      if (pointsUsed > 0) {
+        await db.prepare('UPDATE orders SET points_redeemed = ? WHERE id = ?').run(pointsUsed, id)
+        await loyalty.insertTx(db, { userId: ctx.user.id, orderId: id, delta: -pointsUsed, reason: 'redeem_order', note: `استفاده در سفارش ${code}` })
+      }
       const ins = db.prepare('INSERT INTO order_items (order_id, product_id, variant_id, name, price, qty) VALUES (?, ?, ?, ?, ?, ?)')
       for (const l of lines) await ins.run(id, l.productId, l.variantId, l.name, l.price, l.qty)
       if (mvIds.length) await db.prepare(`UPDATE stock_movements SET order_id = ? WHERE id IN (${mvIds.map(() => '?').join(',')})`).run(id, ...mvIds)
-      const result = { id, code, total, subtotal, shipping, discount, coupon: couponCode, status: 'pending', payment, paymentStatus: 'pending', installmentMonths }
+      const result = { id, code, total, subtotal, shipping, discount, coupon: couponCode, pointsUsed, pointsDiscount, status: 'pending', payment, paymentStatus: 'pending', installmentMonths }
       if (key) await db.prepare('UPDATE idempotency_keys SET result = ? WHERE key = ?').run(JSON.stringify(result), key)
       return { result }
     })

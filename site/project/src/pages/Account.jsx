@@ -211,6 +211,51 @@ function Support() {
   )
 }
 
+// کارت ۶.۱ — امتیاز باشگاه مشتریان: مانده، قوانین جاری و تاریخچهٔ دفترکل
+const TX_FA = { earn_order: 'امتیاز خرید', redeem_order: 'استفاده در سفارش', redeem_refund: 'بازگشت (لغو سفارش)', adjust: 'اصلاح', expire: 'انقضا' }
+function Points() {
+  const { token } = useAuth()
+  const [data, setData] = useState(null)
+  const [err, setErr] = useState('')
+  useEffect(() => { api('/api/points/mine', { token }).then(setData).catch((x) => setErr(x.message)) }, [token])
+  const faDate = (s) => (s ? new Date(s).toLocaleDateString('fa-IR') : '—')
+  return (
+    <section className={card} aria-labelledby="pt">
+      <h2 id="pt" className="mb-3 border-s-4 border-ink ps-2 text-[15px] font-semibold">امتیاز باشگاه مشتریان</h2>
+      {err && <p role="alert" className="text-[13px] text-primary">{err}</p>}
+      {!data && !err && <p role="status" className="text-muted">در حال بارگذاری…</p>}
+      {data && (
+        <>
+          <p className="text-[13px] text-muted">
+            مانده فعلی: <strong className="text-[18px] text-ink">{toFa(data.balance)}</strong> امتیاز
+            {data.value > 0 && <> (معادل {formatPrice(data.balance * data.value)} تخفیف)</>}
+          </p>
+          <p className="mt-1 text-[12px] text-muted">
+            {data.earnPerToman > 0 ? `هر ${toFa(data.earnPerToman)} تومان خریدِ تحویل‌شده = ۱ امتیاز؛ ` : 'کسب امتیاز فعلاً فعال نیست؛ '}
+            {data.value > 0 ? `تا سقف ${toFa(data.maxPercent)}٪ مبلغ سفارش در مرحلهٔ پرداخت قابل استفاده است.` : 'مصرف امتیاز فعلاً فعال نیست.'}
+          </p>
+          {data.transactions.length > 0 && (
+            <div className="mt-3 overflow-x-auto rounded-lg border border-silver/70">
+              <table className="w-full min-w-[420px] text-start text-[12px]">
+                <thead className="bg-snow text-muted"><tr><th scope="col" className="px-2.5 py-2 text-start font-medium">تغییر</th><th scope="col" className="px-2.5 py-2 text-start font-medium">شرح</th><th scope="col" className="px-2.5 py-2 text-start font-medium">تاریخ</th></tr></thead>
+                <tbody>
+                  {data.transactions.map((t) => (
+                    <tr key={t.id} className="border-t border-silver/60">
+                      <td className={`px-2.5 py-2 font-semibold ${t.delta > 0 ? 'text-green-700' : 'text-primary'}`}>{t.delta > 0 ? '+' : ''}{toFa(t.delta)}</td>
+                      <td className="px-2.5 py-2">{TX_FA[t.reason] || t.reason}{t.note && <span className="block text-[11px] text-muted">{t.note}</span>}</td>
+                      <td className="px-2.5 py-2 text-muted">{faDate(t.createdAt)}{t.expiresAt && t.delta > 0 && <span className="block text-[11px] text-muted">اعتبار تا {faDate(t.expiresAt)}</span>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  )
+}
+
 export default function Account() {
   const { user, checking, logout } = useAuth()
   const { navigate } = useRouter()
@@ -223,7 +268,7 @@ export default function Account() {
         <div className="space-y-4"><Profile /><Password />
           <div className="flex flex-wrap gap-2">{user.role === 'admin' && <Button to="/admin/" variant="brand">پنل مدیریت</Button>}<Button variant="outline" onClick={() => { logout(); navigate('/') }}>خروج از حساب</Button></div>
         </div>
-        <div className="space-y-4"><Orders /><Support /></div>
+        <div className="space-y-4"><Orders /><Support /><Points /></div>
       </Container>
     </>
   )

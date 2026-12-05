@@ -2669,3 +2669,74 @@ test('G12: وبلاگ و مقالات (۵.۳) + تحلیل بازدید (۵.۴) 
   const bad = await call('PUT', '/api/admin/settings', { token: admin, body: { gscVerification: 'x'.repeat(201) } })
   assert.equal(bad.status, 400, 'کد تأیید بیش از حد طولانی رد می‌شود')
 })
+
+test('G13: امتیاز باشگاه مشتریان (۶.۱) — کسب در تحویل، مصرف در سفارش، بازگشت در لغو، انقضا و سقف', async (t) => {
+  const { call, close, db } = await boot(); t.after(close)
+  const admin = (await call('POST', '/api/auth/login', { body: { phone: '09120000000', password: 'AdminPass123' } })).json.token
+  const reg = await call('POST', '/api/auth/register', { body: { name: 'مشتری امتیازی', phone: '09354445566', password: 'Secret1234' } })
+  const token = reg.json.token
+  const p = await db.prepare("SELECT id, price FROM products WHERE slug = 'mock-faucet-black' AND in_stock = 1").get()
+  assert.ok(p, 'کالای آزمایشی باید موجود باشد')
+  const patch = (id, status) => call('PATCH', `/api/admin/orders/${id}`, { token: admin, body: { status } })
+  const mine = () => call('GET', '/api/points/mine', { token })
+
+  // ۱) خاموشی: با نرخ پیش‌فرض ۰، تحویل هم امتیازی نمی‌دهد
+  const o1 = await call('POST', '/api/orders', { token, body: { customer, items: [{ productId: p.id, qty: 1 }] } })
+  assert.equal(o1.status, 201)
+  assert.equal((await patch(o1.json.id, 'delivered')).status, 200)
+  assert.equal((await mine()).json.balance, 0, 'با نرخ صفر، امتیازی کسب نمی‌شود')
+
+  // ۲) فعال‌سازی قوانین: هر ۱۰٬۰۰۰ تومان = ۱ امتیاز؛ هر امتیاز = ۱٬۰۰۰ تومان؛ سقف ۲۰٪
+  assert.equal((await call('PUT', '/api/admin/settings', { token: admin, body: { pointsPerToman: 10000, pointsValue: 1000, pointsMaxPercent: 20, pointsExpiryDays: 365 } })).status, 200)
+
+  // ۳) مصرف بدون مانده → ۴۰۰
+  const noBal = await call('POST', '/api/orders', { token, body: { customer, items: [{ productId: p.id, qty: 1 }], points: 2 } })
+  assert.equal(noBal.status, 400)
+
+  // ۴) کسب: سفارش دوم تحویل می‌شود → مانده = floor(total/10000)؛ تحویل دوباره امتیاز اضافه نمی‌کند
+  const o2 = await call('POST', '/api/orders', { token, body: { customer, items: [{ productId: p.id, qty: 2 }] } })
+  assert.equal(o2.status, 201, JSON.stringify(o2.json))
+  const expectEarn = Math.floor(o2.json.total / 10000)
+  assert.ok(expectEarn >= 1, 'سفارش آزمایشی باید امتیازبخش باشد')
+  assert.equal((await patch(o2.json.id, 'confirmed')).status, 200)
+  assert.equal((await patch(o2.json.id, 'delivered')).status, 200)
+  assert.equal((await mine()).json.balance, expectEarn)
+  assert.equal((await patch(o2.json.id, 'delivered')).status, 200)
+  assert.equal((await mine()).json.balance, expectEarn, 'کسب امتیاز یک‌بار برای هر سفارش است')
+
+  // ۵) مصرف: سفارش با points → تخفیف و کسر مانده؛ محدود به سقف ۲۰٪ مبلغ کالاها
+  const subtotal5 = 2 * p.price
+  const capPoints = Math.floor((subtotal5 * 0.2) / 1000)
+  const ask = Math.min(expectEarn, capPoints)
+  const o3 = await call('POST', '/api/orders', { token, body: { customer, items: [{ productId: p.id, qty: 2 }], points: ask } })
+  assert.equal(o3.status, 201, JSON.stringify(o3.json))
+  assert.equal(o3.json.pointsUsed, ask)
+  assert.equal(o3.json.pointsDiscount, ask * 1000)
+  assert.equal(o3.json.total, subtotal5 + o3.json.shipping - ask * 1000)
+  assert.equal((await mine()).json.balance, expectEarn - ask)
+  const o3mine = (await call('GET', '/api/orders/mine', { token })).json.find((x) => x.id === o3.json.id)
+  assert.equal(o3mine.pointsRedeemed, ask)
+
+  // ۶) درخواست بیش از سقف/مانده → ۴۰۰ با پیام روشن
+  const over = await call('POST', '/api/orders', { token, body: { customer, items: [{ productId: p.id, qty: 2 }], points: expectEarn + 9999 } })
+  assert.equal(over.status, 400)
+
+  // ۷) لغو → بازگشت امتیاز؛ فعال‌شدن دوباره → کسر دوباره؛ لغوی دوباره → بازگشت دوباره (بدون تکرار)
+  assert.equal((await patch(o3.json.id, 'cancelled')).status, 200)
+  assert.equal((await mine()).json.balance, expectEarn, 'لغو، امتیاز مصرف‌شده را برمی‌گرداند')
+  assert.equal((await patch(o3.json.id, 'pending')).status, 200)
+  assert.equal((await mine()).json.balance, expectEarn - ask, 'فعال‌شدن دوباره، امتیاز را دوباره کسر می‌کند')
+  assert.equal((await patch(o3.json.id, 'cancelled')).status, 200)
+  assert.equal((await mine()).json.balance, expectEarn, 'چرخهٔ دوم لغو هم بدون تکرار تسویه می‌شود')
+
+  // ۸) انقضا: امتیاز منقضی‌شده از مانده حذف می‌شود
+  const uid = (await db.prepare('SELECT id FROM users WHERE phone = ?').get('09354445566')).id
+  await db.prepare("INSERT INTO point_transactions (user_id, delta, reason, note, expires_at) VALUES (?, 5, 'adjust', 'منقضی‌شده آزمایشی', now() - interval '1 day')").run(uid)
+  assert.equal((await mine()).json.balance, expectEarn, 'امتیاز منقضی در مانده نمی‌آید')
+
+  // ۹) مهمان: points نادیده گرفته می‌شود و دفتر دیده نمی‌شود
+  const guest = await call('POST', '/api/orders', { body: { customer, items: [{ productId: p.id, qty: 1 }], points: 5 } })
+  assert.equal(guest.status, 201)
+  assert.equal(guest.json.pointsUsed, 0)
+  assert.equal((await call('GET', '/api/points/mine')).status, 401)
+})

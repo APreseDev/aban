@@ -1,5 +1,6 @@
 import { HttpError } from './http.js'
 import { applyWarehouseDelta, clearLedgerKey } from './warehouses.js'
+import { earnForOrder, settleRedemptionOnStatusChange } from './loyalty.js'
 
 // موجودی عددی فقط برای محصول/مدلی پیگیری می‌شود که ستون stock آن خالی نیست (خالی = فقط «موجود/ناموجود»).
 // - محصول ساده: products.stock
@@ -117,4 +118,7 @@ export async function setOrderStatus(db, order, status) {
     shipped_at = CASE WHEN ? = 'shipped' THEN COALESCE(shipped_at, now()) ELSE shipped_at END,
     delivered_at = CASE WHEN ? = 'delivered' THEN COALESCE(delivered_at, now()) ELSE delivered_at END
     WHERE id = ?`).run(status, status, status, cur.id)
+  // کارت ۶.۱ — امتیاز: اعطا با نخستین تحویل (یک‌بار برای هر سفارش)؛ بازگشت/کسر دوبارهٔ امتیاز مصرف‌شده با لغو/فعال‌شدن.
+  if (status === 'delivered') await earnForOrder(db, cur)
+  await settleRedemptionOnStatusChange(db, cur, status)
 }

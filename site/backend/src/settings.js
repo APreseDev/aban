@@ -28,8 +28,12 @@ export const DEFAULTS = {
   discountPartner: 10, discountInstaller: 7, discountContractor: 5, warrantyMonths: 18,
   // کارت ۵.۴ — تحلیل بازدید: خالی = غیرفعال. فقط با مقدارِ معتبرِ واقعی، اسکریپت گوگل در سایت بارگذاری می‌شود.
   gaMeasurementId: '', gscVerification: '',
+  // کارت ۶.۱ — امتیاز باشگاه مشتریان: هر «pointsPerToman» تومان سفارشِ تحویل‌شده = ۱ امتیاز؛
+  // ارزش مصرف هر امتیاز «pointsValue» تومان؛ سقف تخفیف امتیاز «pointsMaxPercent» درصد مبلغ کالاها؛
+  // مهلت استفاده «pointsExpiryDays» روز (۰ = بدون انقضا). صفر بودن نرخ = خاموش.
+  pointsPerToman: 0, pointsValue: 1000, pointsMaxPercent: 10, pointsExpiryDays: 365,
 }
-const MAX = { name: 60, tagline: 160, founded: 20, address: 300, hours: 120, phone1: 20, phone2: 20, email: 100, footerText: 600, aboutText: 3000, shippingText: 200, faqText: 6000, rulesText: 6000, privacyText: 6000, sellerName: 120, sellerRegNo: 30, gaMeasurementId: 30, gscVerification: 200 }
+const MAX = { name: 60, tagline: 160, founded: 20, address: 300, hours: 120, phone1: 20, phone2: 20, email: 100, footerText: 600, aboutText: 3000, shippingText: 200, faqText: 6000, rulesText: 6000, privacyText: 6000, sellerName: 120, sellerRegNo: 30, gaMeasurementId: 30, gscVerification: 200, pointsPerToman: 9, pointsValue: 9, pointsMaxPercent: 3, pointsExpiryDays: 5 }
 
 export async function getSettings(db) {
   const out = { ...DEFAULTS }
@@ -59,6 +63,7 @@ export async function saveSettings(db, body) {
     else if (k === 'discountPartner' || k === 'discountInstaller' || k === 'discountContractor') clean[k] = String(body[k] == null || body[k] === '' ? 0 : v.int(body[k], k, { min: 0, max: 50, label: 'درصد تخفیف' }))
     else if (k === 'warrantyMonths') clean[k] = String(body[k] == null || body[k] === '' ? 18 : v.int(body[k], k, { min: 1, max: 120, label: 'مدت گارانتی' }))
     else if (k === 'cartReminderHours') clean[k] = String(body[k] == null || body[k] === '' ? 0 : v.int(body[k], k, { min: 0, max: 72, label: 'فاصلهٔ یادآوری سبد' }))
+    else if (k === 'pointsPerToman' || k === 'pointsValue' || k === 'pointsMaxPercent' || k === 'pointsExpiryDays') clean[k] = String(body[k] == null || body[k] === '' ? 0 : v.int(body[k], k, { min: 0, max: { pointsPerToman: 1_000_000_000, pointsValue: 1_000_000_000, pointsMaxPercent: 50, pointsExpiryDays: 3650 }[k], label: { pointsPerToman: 'نرخ کسب امتیاز', pointsValue: 'ارزش امتیاز', pointsMaxPercent: 'سقف درصد امتیاز', pointsExpiryDays: 'مهلت امتیاز' }[k] }))
     else if (k === 'sellerEconomicCode' || k === 'sellerNationalId' || k === 'sellerPostal') {
       const d = normDigits(String(body[k] ?? '')).replace(/[\s-]/g, '')
       const ok = { sellerEconomicCode: /^(\d{12}|\d{14})$/, sellerNationalId: /^\d{10,11}$/, sellerPostal: /^\d{10}$/ }[k]
