@@ -348,6 +348,67 @@ function PushOptIn() {
   )
 }
 
+// کارت ۷.۱ — ورود دومرحله‌ای (فقط حساب‌های کارکنانی): وضعیت، ثبت (رمز + کد تأیید) و خاموش‌کردن با رمز
+function MfaSection() {
+  const { token, user } = useAuth()
+  const [st, setSt] = useState(null) // { enabled, pending, required }
+  const [setup, setSetup] = useState(null) // { secret, uri }
+  const [codes, setCodes] = useState(null)
+  const [code, setCode] = useState('')
+  const [pw, setPw] = useState('')
+  const [msg, setMsg] = useState(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { api('/api/auth/mfa/status', { token }).then(setSt).catch(() => setSt(false)) }, [token])
+  if (!st) return null
+  const start = async () => {
+    setMsg(null); setBusy(true)
+    try { setSetup(await api('/api/auth/mfa/setup', { method: 'POST', token })) } catch (x) { setMsg(x.message) } finally { setBusy(false) }
+  }
+  const enable = async (e) => {
+    e.preventDefault(); setMsg(null); setBusy(true)
+    try {
+      const r = await api('/api/auth/mfa/enable', { method: 'POST', token, body: { code: code.trim() } })
+      setCodes(r.recoveryCodes); setSetup(null); setCode('')
+      setSt((s) => ({ ...s, enabled: true, pending: false }))
+    } catch (x) { setMsg(x.message) } finally { setBusy(false) }
+  }
+  const disable = async (e) => {
+    e.preventDefault(); setMsg(null); setBusy(true)
+    try {
+      await api('/api/auth/mfa/disable', { method: 'POST', token, body: { password: pw } })
+      setSt((s) => ({ ...s, enabled: false })); setPw(''); setCodes(null)
+    } catch (x) { setMsg(x.message) } finally { setBusy(false) }
+  }
+  return (
+    <div className={card}>
+      <h2 className="mb-2 border-s-4 border-ink ps-2 text-[15px] font-semibold">ورود دومرحله‌ای (امنیت حساب)</h2>
+      <p className="mb-3 text-[13px] text-muted">با فعال‌کردن، علاوه بر رمز، کد ۶ رقمی اپ authenticator هم لازم می‌شود؛ ۸ کد بازیابی یک‌مصرف هم می‌گیرید.</p>
+      {st.enabled ? (
+        <form onSubmit={disable} className="space-y-2">
+          <p className="text-[13px]">وضعیت: <span className="font-semibold">فعال</span></p>
+          <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} dir="ltr" placeholder="رمز عبور فعلی" autoComplete="current-password" className={inp} />
+          <Button type="submit" variant="outline" disabled={busy || !pw}>خاموش‌کردن ورود دومرحله‌ای</Button>
+        </form>
+      ) : setup ? (
+        <form onSubmit={enable} className="space-y-2">
+          <p className="text-[13px] leading-6">این رمز را در اپ authenticator وارد کنید (یا URI را در اپ باز کنید)، سپس کد ۶ رقمی را بزنید:</p>
+          <p dir="ltr" className="break-all rounded-md bg-neutral-100 p-2 font-mono text-[13px] select-all">{setup.secret}</p>
+          <p dir="ltr" className="break-all text-[11px] text-muted select-all">{setup.uri}</p>
+          <input value={code} onChange={(e) => setCode(e.target.value)} dir="ltr" inputMode="numeric" placeholder="کد ۶ رقمی" className={inp} />
+          <Button type="submit" disabled={busy || code.trim().length < 6}>تأیید و فعال‌سازی</Button>
+        </form>
+      ) : (
+        <Button disabled={busy} onClick={start}>فعال‌کردن ورود دومرحله‌ای</Button>
+      )}
+      {codes && <div className="mt-3 rounded-md bg-neutral-100 p-3">
+        <p className="mb-1 text-[13px] font-semibold">کدهای بازیابی (فقط همین یک‌بار نمایش داده می‌شوند — ذخیره کنید):</p>
+        <ul className="grid grid-cols-2 gap-1 font-mono text-[13px]" dir="ltr">{codes.map((c) => <li key={c} className="select-all">{c}</li>)}</ul>
+      </div>}
+      {msg && <p role="alert" className="mt-2 text-[13px] text-primary">{msg}</p>}
+    </div>
+  )
+}
+
 // کارت ۶.۷ — کیف پول: مانده (فقط از دفتر تراکنش)، شارژ با کارت هدیه و تاریخچه
 const WALLET_FA = { gift_card: 'شارژ با کارت هدیه', order_payment: 'پرداخت سفارش', order_refund: 'بازگشت (لغو سفارش)', admin_adjust: 'اصلاح پشتیبانی' }
 function WalletSection() {
@@ -401,7 +462,7 @@ export default function Account() {
     <>
       <PageTitle sub={`${user.name}، خوش آمدید.`}>حساب کاربری</PageTitle>
       <Container className="grid items-start gap-4 pb-8 md:grid-cols-2">
-        <div className="space-y-4"><Profile /><Password /><MarketingConsent /><PushOptIn />
+        <div className="space-y-4"><Profile /><Password /><MarketingConsent /><PushOptIn />{user.role === 'admin' && <MfaSection />}
           <div className="flex flex-wrap gap-2">{user.role === 'admin' && <Button to="/admin/" variant="brand">پنل مدیریت</Button>}<Button variant="outline" onClick={() => { logout(); navigate('/') }}>خروج از حساب</Button></div>
         </div>
         <div className="space-y-4"><Orders /><Support /><Points /></div>

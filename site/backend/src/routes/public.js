@@ -17,7 +17,9 @@ import { activeCampaigns } from '../campaigns.js'
 import { parseSubscription, subscribe, unsubscribe as pushUnsubscribe } from '../push.js'
 import * as wallet from '../wallet.js'
 import { quoteShipping, shippingCostFor, trackShipment, SHIP_METHODS } from '../shipping.js'
-import { hashPassword, verifyPassword, signToken, pwStamp } from '../auth.js'
+import { hashPassword, verifyPassword, signToken, verifyToken, pwStamp } from '../auth.js'
+import * as mfa from '../mfa.js'
+import { logAudit } from '../audit.js'
 
 const esc = (s) => s.replace(/[\\%_]/g, (c) => '\\' + c)
 
@@ -143,7 +145,101 @@ export function registerPublic(r, { db, config, needUser, providers }) {
     // برای جلوگیری از افشای وجود حساب، در هر دو حالت یک پیام یکسان می‌دهیم.
     const ok = u ? await verifyPassword(String(b.password ?? ''), u.password_hash) : (await verifyPassword('x', 's1$AAAAAAAAAAAAAAAAAAAAAA==$' + Buffer.alloc(64).toString('base64')), false)
     if (!ok) throw new HttpError(401, 'شماره یا رمز عبور اشتباه است.')
+    // کارت ۷.۱ — ورود دومرحله‌ای فقط برای حساب‌های کارکنانی (role = admin):
+    // فعال → توکن مرحلهٔ «verify» (۵ دقیقه)؛ اجباری‌بودن در تنظیمات و فعال‌نکردن کارمند → مرحلهٔ «enroll» (۱۰ دقیقه).
+    if (u.role === 'admin') {
+      if (u.mfa_enabled) return { mfaRequired: true, mfaToken: signToken({ mfa: u.id, stage: 'verify' }, config.secret, 300) }
+      if ((await getSettings(db)).mfaRequiredForStaff) return { mfaRequired: true, enroll: true, mfaToken: signToken({ mfa: u.id, stage: 'enroll' }, config.secret, 600) }
+    }
     return session(u)
+  })
+
+  /* ---------- کارت ۷.۱ — ورود دومرحله‌ای (MFA) ---------- */
+
+  // کاربرِ توکنِ MFA (مرحلهٔ verify/enroll) یا کاربرِ واردشده؛ توکن MFA هرگز نشست کامل نمی‌گیرد
+  const mfaUser = async (ctx) => {
+    if (ctx.user) return ctx.user
+    const bearer = /^Bearer (.+)$/.exec(String(ctx.req.headers.authorization || ''))
+    const p = bearer ? verifyToken(bearer[1], config.secret) : null
+    if (!p || !p.mfa || !['verify', 'enroll'].includes(p.stage)) return null
+    return db.prepare('SELECT * FROM users WHERE id = ?').get(p.mfa)
+  }
+  const staffOnly = (u) => {
+    if (!u || u.role !== 'admin') throw new HttpError(403, 'این بخش فقط برای حساب‌های کارکنانی است.')
+  }
+
+  r.get('/api/auth/mfa/status', async (ctx) => {
+    const u = await mfaUser(ctx)
+    if (!u) throw new HttpError(401, 'ابتدا وارد شوید.')
+    staffOnly(u)
+    const required = u.role === 'admin' && !u.mfa_enabled && (await getSettings(db)).mfaRequiredForStaff
+    return { enabled: !!u.mfa_enabled, pending: !!u.mfa_pending_secret, required }
+  })
+
+  // گام ۱ ثبت: رمز موقت ساخته می‌شود تا پس از اسکن/ورود دستی و تأیید کد، دائمی شود
+  r.post('/api/auth/mfa/setup', async (ctx) => {
+    const u = await mfaUser(ctx)
+    if (!u) throw new HttpError(401, 'ابتدا وارد شوید.')
+    staffOnly(u)
+    if (u.mfa_enabled) throw new HttpError(400, 'ورود دومرحله‌ای از قبل فعال است؛ اول آن را خاموش کنید.')
+    const secret = mfa.generateSecret()
+    await db.prepare('UPDATE users SET mfa_pending_secret = ? WHERE id = ?').run(secret, u.id)
+    return { secret, uri: mfa.otpauthUri(u.phone, secret) }
+  })
+
+  // گام ۲ ثبت: تأیید کدِ اپ authenticator → فعال‌سازی دائمی + کدهای بازیابی (فقط یک‌بار نمایش داده می‌شوند)
+  r.post('/api/auth/mfa/enable', authLimit, async (ctx) => {
+    const u = await mfaUser(ctx)
+    if (!u) throw new HttpError(401, 'ابتدا وارد شوید.')
+    staffOnly(u)
+    if (!u.mfa_pending_secret) throw new HttpError(400, 'ابتدا «شروع ثبت» را بزنید.')
+    if (!mfa.verifyTotp(u.mfa_pending_secret, v.obj(ctx.body).code)) {
+      mfa.recordFail(u.id)
+      throw new HttpError(400, 'کد واردشده درست نیست.', { code: 'کد درست نیست' })
+    }
+    mfa.clearFails(u.id)
+    const recoveryCodes = mfa.generateRecoveryCodes(8)
+    await tx(db, async () => {
+      await db.prepare('UPDATE users SET mfa_secret = mfa_pending_secret, mfa_pending_secret = NULL, mfa_enabled = 1 WHERE id = ?').run(u.id)
+      await db.prepare('DELETE FROM mfa_recovery_codes WHERE user_id = ?').run(u.id)
+      for (const c of recoveryCodes) await db.prepare('INSERT INTO mfa_recovery_codes (user_id, code_hash) VALUES (?, ?)').run(u.id, mfa.recoveryHash(c))
+    })
+    await logAudit(db, { ...ctx, user: u, audit: { entity: 'کاربر', entityId: u.id, summary: 'فعال‌سازی ورود دومرحله‌ای (MFA)' } }, { method: 'POST', path: '/api/auth/mfa/enable' })
+    return { ok: true, recoveryCodes }
+  })
+
+  // تأیید کد در ورود: توکن مرحلهٔ verify لازم است؛ کد TOTP یا یک کد بازیابی یک‌مصرف پذیرفته می‌شود
+  r.post('/api/auth/mfa/verify', authLimit, async (ctx) => {
+    const b = v.obj(ctx.body)
+    const bearer = /^Bearer (.+)$/.exec(String(ctx.req.headers.authorization || ''))
+    const p = bearer ? verifyToken(bearer[1], config.secret) : null
+    if (!p || !p.mfa || p.stage !== 'verify') throw new HttpError(401, 'نشست ورود دومرحله‌ای نامعتبر یا منقضی است؛ دوباره وارد شوید.')
+    const u = await db.prepare('SELECT * FROM users WHERE id = ?').get(p.mfa)
+    if (!u || !u.mfa_enabled || u.role !== 'admin') throw new HttpError(401, 'شماره یا رمز عبور اشتباه است.')
+    mfa.assertNotLocked(u.id)
+    const code = String(b.code ?? '').trim()
+    const usedRecovery = /^[A-Z0-9]{10}$/i.test(code) && code.length === 10
+      ? await mfa.consumeRecoveryCode(db, u.id, code)
+      : false
+    if (!usedRecovery && !mfa.verifyTotp(u.mfa_secret, code)) {
+      mfa.recordFail(u.id)
+      throw new HttpError(401, 'کد تأیید درست نیست.')
+    }
+    mfa.clearFails(u.id)
+    return session(u)
+  })
+
+  // خاموش‌کردن: فقط با رمز فعلی؛ کدهای بازیابی هم پاک می‌شوند
+  r.post('/api/auth/mfa/disable', needUser, authLimit, async (ctx) => {
+    const u = await db.prepare('SELECT * FROM users WHERE id = ?').get(ctx.user.id)
+    staffOnly(u)
+    if (!(await verifyPassword(String(v.obj(ctx.body).password ?? ''), u.password_hash))) throw new HttpError(400, 'رمز فعلی درست نیست.', { password: 'رمز درست نیست' })
+    await tx(db, async () => {
+      await db.prepare('UPDATE users SET mfa_secret = NULL, mfa_pending_secret = NULL, mfa_enabled = 0 WHERE id = ?').run(u.id)
+      await db.prepare('DELETE FROM mfa_recovery_codes WHERE user_id = ?').run(u.id)
+    })
+    await logAudit(db, { ...ctx, audit: { entity: 'کاربر', entityId: u.id, summary: 'خاموش‌کردن ورود دومرحله‌ای (MFA)' } }, { method: 'POST', path: '/api/auth/mfa/disable' })
+    return { ok: true }
   })
 
   r.get('/api/auth/me', needUser, async (ctx) => ({ ...publicUser(ctx.user), referralCode: await loyalty.ensureReferralCode(db, ctx.user.id) }))

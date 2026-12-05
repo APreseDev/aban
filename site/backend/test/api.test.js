@@ -2987,3 +2987,79 @@ test('G18: کیف پول و کارت هدیه (۶.۷) — شارژ با کد، �
   const delRes = await call('DELETE', `/api/admin/gift-cards/${used.id}`, { token: admin })
   assert.equal(delRes.status, 404)
 })
+
+/* ==================== کارت ۷.۱ — ورود دومرحله‌ای مدیر (MFA) ==================== */
+
+test('G19: ورود دومرحله‌ای (۷.۱) — ثبت TOTP، اجبار برای کارکنان، کد بازیابی یک‌مصرف، سقف تلاش و خاموش‌کردن با رمز', async (t) => {
+  const { call, close, db } = await boot(); t.after(close)
+  const { totpAt } = await import('../src/mfa.js')
+
+  // کارمند آزمایشی با رمز و نقشِ فروش
+  const hash = await hashPassword('StaffPass123!')
+  const { lastInsertRowid: sid } = await db.prepare('INSERT INTO users (phone, name, password_hash, role, staff_role) VALUES (?, ?, ?, ?, ?)')
+    .run('09129000555', 'کارمند MFA', hash, 'admin', 'sales')
+  const login = () => call('POST', '/api/auth/login', { body: { phone: '09129000555', password: 'StaffPass123!' } })
+
+  // ۱) بدون فعال‌سازی و با سوییچ خاموش، ورود عادی است و توکن کامل می‌گیرد
+  assert.equal((await login()).json.token !== undefined, true)
+  assert.equal((await login()).json.mfaRequired, undefined)
+
+  // ۲) اجبار برای کارکنان: سوییچ روشن → ورود به‌جای توکن، توکن مرحلهٔ «enroll» می‌دهد
+  const admin = await adminLogin(call)
+  assert.equal((await call('PUT', '/api/admin/settings', { token: admin, body: { mfaRequiredForStaff: true } })).status, 200)
+  const forced = (await login()).json
+  assert.equal(forced.mfaRequired, true)
+  assert.equal(forced.enroll, true)
+  assert.ok(forced.mfaToken)
+  // توکن enroll نشست کامل نیست: مسیر مدیریتی با آن ۴۰۱ می‌دهد (کاربر شناسایی نمی‌شود)
+  assert.equal((await call('GET', '/api/admin/orders', { token: forced.mfaToken })).status, 401)
+
+  // ۳) ثبت MFA: رمز + URI otpauth؛ تأیید با کد غلط ۴۰۰ و با کد درست فعال + ۸ کد بازیابی
+  const setup = (await call('POST', '/api/auth/mfa/setup', { token: forced.mfaToken })).json
+  assert.ok(/^[A-Z2-7]{32}$/.test(setup.secret))
+  assert.ok(setup.uri.startsWith('otpauth://totp/'))
+  assert.equal((await call('POST', '/api/auth/mfa/enable', { token: forced.mfaToken, body: { code: '000000' } })).status, 400)
+  const code = totpAt(setup.secret)
+  const enabled = (await call('POST', '/api/auth/mfa/enable', { token: forced.mfaToken, body: { code } })).json
+  assert.equal(enabled.ok, true)
+  assert.equal(enabled.recoveryCodes.length, 8)
+  assert.ok(enabled.recoveryCodes.every((c) => /^[A-HJ-NP-Z2-9]{10}$/.test(c)))
+
+  // ۴) حالا ورود مرحلهٔ «verify» می‌خواهد؛ کد درست → توکن کامل
+  const vStep = (await login()).json
+  assert.equal(vStep.mfaRequired, true)
+  assert.equal(vStep.enroll, undefined)
+  assert.equal((await call('POST', '/api/auth/mfa/verify', { token: vStep.mfaToken, body: { code: '999999' } })).status, 401)
+  const goodCode = totpAt(setup.secret)
+  const session = (await call('POST', '/api/auth/mfa/verify', { token: vStep.mfaToken, body: { code: goodCode } })).json
+  assert.ok(session.token, 'ورود دومرحله‌ای کامل شد')
+  assert.equal((await call('GET', '/api/auth/me', { token: session.token })).json.id, sid)
+
+  // ۵) کد بازیابی: یک‌مصرف است؛ بار دوم همان کد ۴۰۱ می‌دهد
+  const [rc1, rc2] = enabled.recoveryCodes
+  const s2 = (await call('POST', '/api/auth/mfa/verify', { token: (await login()).json.mfaToken, body: { code: rc1 } })).json
+  assert.ok(s2.token, 'کد بازیابی اول پذیرفته شد')
+  assert.equal((await call('POST', '/api/auth/mfa/verify', { token: (await login()).json.mfaToken, body: { code: rc1 } })).status, 401, 'کد بازیابی تکراری نمی‌شود')
+  assert.ok((await call('POST', '/api/auth/mfa/verify', { token: (await login()).json.mfaToken, body: { code: rc2 } })).json.token, 'کد بازیابی دوم پذیرفته شد')
+
+  // ۶) سقف تلاش: ۵ کد غلط پشت‌سرهم → ۴۲۹ (حدس کد، مستقل از IP، قفل می‌شود)
+  const vt = (await login()).json.mfaToken
+  for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/api/auth/mfa/verify', { token: vt, body: { code: '000000' } })).status, 401)
+  assert.equal((await call('POST', '/api/auth/mfa/verify', { token: vt, body: { code: '000000' } })).status, 429)
+
+  // ۷) خاموش‌کردن فقط با رمز فعلی؛ بعد از خاموشی ورود عادی برمی‌گردد و اجبار برای همان کارمند دوباره enroll می‌خواهد
+  assert.equal((await call('POST', '/api/auth/mfa/disable', { token: session.token, body: { password: 'wrong' } })).status, 400)
+  assert.equal((await call('POST', '/api/auth/mfa/disable', { token: session.token, body: { password: 'StaffPass123!' } })).json.ok, true)
+  const after = (await login()).json
+  assert.equal(after.mfaRequired, true)
+  assert.equal(after.enroll, true, 'سوییچ اجبار هنوز روشن است')
+
+  // ۸) مشتریِ عادی مشمول MFA نیست و مسیرهای MFA برای او ۴۰۳ می‌دهند
+  const cust = await call('POST', '/api/auth/register', { body: { name: 'مشتری MFA', phone: '09385550000', password: 'Secret1234' } })
+  assert.equal((await call('GET', '/api/auth/mfa/status', { token: cust.json.token })).status, 403)
+  assert.equal((await call('POST', '/api/auth/mfa/setup', { token: cust.json.token })).status, 403)
+
+  // ۹) رویدادها در audit_log ثبت شده‌اند (فعال‌سازی و خاموش‌کردن) — بدون ذخیرهٔ خودِ کدها
+  const list = (await call('GET', '/api/admin/audit?limit=100', { token: admin })).json
+  assert.ok(Array.isArray(list) && list.some((a) => String(a.summary || '').includes('ورود دومرحله‌ای')), 'رویداد MFA در تاریخچه ثبت شده است')
+})

@@ -66,6 +66,8 @@ export default function Settings({ token, toast, onChanged }) {
         <h2 className="border-t border-silver pt-3 text-[14px] font-semibold sm:col-span-2">پرداخت</h2>
         <div><Check label="پرداخت آنلاین فعال باشد" checked={!!f.onlinePayment} onChange={(e) => setF({ ...f, onlinePayment: e.target.checked })} /></div>
         <div><Check label="پرداخت اقساطی (دانا) فعال باشد" checked={!!f.installmentPayment} onChange={(e) => setF({ ...f, installmentPayment: e.target.checked })} /></div>
+        <h2 className="border-t border-silver pt-3 text-[14px] font-semibold sm:col-span-2">امنیت (کارت ۷.۱)</h2>
+        <div className="sm:col-span-2"><Check label="ورود دومرحله‌ای برای همهٔ حساب‌های کارکنانی اجباری باشد (کارمند بدون ثبت MFA نمی‌تواند وارد شود)" checked={!!f.mfaRequiredForStaff} onChange={(e) => setF({ ...f, mfaRequiredForStaff: e.target.checked })} /></div>
         <h2 className="border-t border-silver pt-3 text-[14px] font-semibold sm:col-span-2">اطلاعات فروشنده در فاکتور</h2>
         <Field label="نام فروشنده/شرکت" error={errs.sellerName}><Input value={f.sellerName ?? ''} onChange={set('sellerName')} /></Field>
         <Field label="کد اقتصادی" error={errs.sellerEconomicCode}><Input dir="ltr" value={f.sellerEconomicCode ?? ''} onChange={set('sellerEconomicCode')} /></Field>

@@ -3,13 +3,14 @@ import { Container, PageTitle, Button } from '../components/ui/index.jsx'
 import { Link, useRouter, useSearchParams } from '../router.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useData } from '../context/DataContext.jsx'
+import { api } from '../api/client.js'
 
 const inp = 'h-10 w-full rounded-md border border-silver bg-white px-3 text-[14px] focus:border-primary'
 const safeNext = (n) => (n && /^\/(?!\/)/.test(n) ? n : null)
 
 export default function Auth({ mode }) {
   const isReg = mode === 'register'
-  const { user, login, register } = useAuth()
+  const { user, accept } = useAuth()
   const { online } = useData()
   const { navigate } = useRouter()
   const next = safeNext(useSearchParams().get('next'))
@@ -17,9 +18,12 @@ export default function Auth({ mode }) {
   const [err, setErr] = useState({})
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
+  // کارت ۷.۱ — جریان ورود دومرحله‌ای: stage «verify» (کد authenticator/بازیابی) یا «enroll» (ثبت اجباری کارکنان)
+  const [mfaSt, setMfaSt] = useState(null) // { stage, token, secret?, uri?, recoveryCodes? }
+  const [mfaCode, setMfaCode] = useState('')
 
   const go = (u) => navigate(next || (u.role === 'admin' ? '/admin/' : '/account/'), { replace: true })
-  useEffect(() => { if (user) go(user) }, [user]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (user && !mfaSt) go(user) }, [user]) // eslint-disable-line react-hooks/exhaustive-deps
   // کارت ۶.۲ — کد معرف از لینک دعوت (/register/?ref=CODE) پیش‌پر می‌شود
   const refParam = (useSearchParams().get('ref') || '').trim().toUpperCase()
   useEffect(() => { if (isReg && refParam) setF((s) => ({ ...s, referral: s.referral || refParam })) }, [isReg, refParam]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -38,9 +42,74 @@ export default function Auth({ mode }) {
     setErr(n)
     if (Object.keys(n).length) return
     setBusy(true)
-    try { go(isReg ? await register(f.name.trim(), digits(f.phone), f.password, f.referral.trim().toUpperCase() || undefined) : await login(digits(f.phone), f.password)) }
+    try {
+      if (isReg) go(await accept(await api('/api/auth/register', { method: 'POST', body: { name: f.name.trim(), phone: digits(f.phone), password: f.password, referral: f.referral.trim().toUpperCase() || undefined } })))
+      else {
+        const r = await api('/api/auth/login', { method: 'POST', body: { phone: digits(f.phone), password: f.password } })
+        // کارت ۷.۱ — پاسخ mfaRequired یعنی نشست کامل هنوز صادر نشده؛ به مرحلهٔ کد می‌رویم
+        if (r.mfaRequired) { setMfaSt({ stage: r.enroll ? 'enroll' : 'verify', token: r.mfaToken }); setMsg('') }
+        else go(accept(r))
+      }
+    }
     catch (x) { setErr(x.details || {}); setMsg(x.status === 0 ? 'سرور در دسترس نیست.' : x.message) } finally { setBusy(false) }
   }
+
+  /* ---------- ورود دومرحله‌ای (کارت ۷.۱) ---------- */
+  const mfaVerify = async (e) => {
+    e.preventDefault(); setMsg(''); setBusy(true)
+    try { go(accept(await api('/api/auth/mfa/verify', { method: 'POST', token: mfaSt.token, body: { code: mfaCode.trim() } }))) }
+    catch (x) { setMsg(x.message) } finally { setBusy(false) }
+  }
+  const mfaStartSetup = async () => {
+    setMsg(''); setBusy(true)
+    try { const r = await api('/api/auth/mfa/setup', { method: 'POST', token: mfaSt.token }); setMfaSt((s) => ({ ...s, ...r })) }
+    catch (x) { setMsg(x.message) } finally { setBusy(false) }
+  }
+  const mfaEnable = async (e) => {
+    e.preventDefault(); setMsg(''); setBusy(true)
+    try { const r = await api('/api/auth/mfa/enable', { method: 'POST', token: mfaSt.token, body: { code: mfaCode.trim() } }); setMfaSt((s) => ({ ...s, enabled: true, ...r })) }
+    catch (x) { setMsg(x.message) } finally { setBusy(false) }
+  }
+  const mfaDone = async () => {
+    // پس از ثبت، ورود دوباره از اول: این‌بار مرحلهٔ «verify» می‌آید
+    setMsg(''); setBusy(true)
+    try {
+      const r = await api('/api/auth/login', { method: 'POST', body: { phone: digits(f.phone), password: f.password } })
+      if (r.mfaRequired) setMfaSt({ stage: 'verify', token: r.mfaToken })
+      else go(accept(r))
+    } catch (x) { setMsg(x.message) } finally { setBusy(false) }
+  }
+  const mfaBlock = mfaSt && !isReg && (
+    <form onSubmit={mfaSt.stage === 'enroll' ? (mfaSt.enabled ? mfaDone : mfaSt.secret ? mfaEnable : mfaStartSetup) : mfaVerify} noValidate className="space-y-3">
+      {mfaSt.stage === 'verify' && <>
+        <p className="text-[14px] leading-7">کد ۶ رقمی اپ authenticator (یا یکی از کدهای بازیابی) را وارد کنید.</p>
+        <div>
+          <label htmlFor="a-mfacode" className="mb-1 block text-[13px] font-medium">کد تأیید دومرحله‌ای</label>
+          <input id="a-mfacode" value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} dir="ltr" inputMode="numeric" autoComplete="one-time-code" className={inp} />
+        </div>
+      </>}
+      {mfaSt.stage === 'enroll' && !mfaSt.secret && <p className="text-[14px] leading-7">برای این حساب کارکنانی، ورود دومرحله‌ای اجباری است. برای شروع ثبت، دکمهٔ زیر را بزنید.</p>}
+      {mfaSt.stage === 'enroll' && mfaSt.secret && !mfaSt.enabled && <>
+        <p className="text-[14px] leading-7">این رمز را در اپ authenticator (مثل Google Authenticator) به‌صورت دستی وارد کنید یا URI را در اپ باز کنید، سپس کد ۶ رقمی را وارد کنید:</p>
+        <p dir="ltr" className="break-all rounded-md bg-neutral-100 p-2 font-mono text-[13px] select-all">{mfaSt.secret}</p>
+        <p dir="ltr" className="break-all text-[11px] text-muted select-all">{mfaSt.uri}</p>
+        <div>
+          <label htmlFor="a-mfacode2" className="mb-1 block text-[13px] font-medium">کد ۶ رقمی از اپ</label>
+          <input id="a-mfacode2" value={mfaCode} onChange={(e) => setMfaCode(e.target.value)} dir="ltr" inputMode="numeric" className={inp} />
+        </div>
+      </>}
+      {mfaSt.stage === 'enroll' && mfaSt.enabled && <>
+        <p className="text-[14px] leading-7">ورود دومرحله‌ای فعال شد. این کدهای بازیابی را در جای امن ذخیره کنید — فقط همین یک‌بار نمایش داده می‌شوند:</p>
+        <ul className="grid grid-cols-2 gap-1 rounded-md bg-neutral-100 p-3 font-mono text-[13px]" dir="ltr">
+          {mfaSt.recoveryCodes.map((c) => <li key={c} className="select-all">{c}</li>)}
+        </ul>
+      </>}
+      {msg && <p role="alert" className="text-[13px] text-primary">{msg}</p>}
+      <Button type="submit" disabled={busy} className="w-full">
+        {mfaSt.stage === 'enroll' && !mfaSt.secret ? 'شروع ثبت ورود دومرحله‌ای' : mfaSt.stage === 'enroll' && !mfaSt.enabled ? 'تأیید و فعال‌سازی' : mfaSt.stage === 'enroll' ? 'ادامهٔ ورود' : 'تأیید و ورود'}
+      </Button>
+    </form>
+  )
 
   const field = (k, label, props = {}) => (
     <div>
@@ -56,7 +125,7 @@ export default function Auth({ mode }) {
       <PageTitle>{isReg ? 'ثبت‌نام' : 'ورود به حساب کاربری'}</PageTitle>
       <Container className="pb-8">
         <div className="mx-auto max-w-md rounded-xl bg-white p-5 shadow-raised">
-          {!online ? <p className="text-[14px] leading-7 text-muted">ورود و ثبت‌نام فقط زمانی کار می‌کند که سرور در دسترس باشد.</p> : (
+          {!online ? <p className="text-[14px] leading-7 text-muted">ورود و ثبت‌نام فقط زمانی کار می‌کند که سرور در دسترس باشد.</p> : mfaBlock || (
             <form onSubmit={submit} noValidate className="space-y-3">
               {isReg && field('name', 'نام و نام خانوادگی', { autoComplete: 'name' })}
               {field('phone', 'شماره موبایل', { dir: 'ltr', inputMode: 'tel', autoComplete: 'username', placeholder: '09123456789' })}
