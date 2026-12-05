@@ -3,8 +3,9 @@
 Updated: 2026-12-05
 
 ## Verified
-- Backend tests: **83/83 pass** (`site/backend`, PostgreSQL `aban_test`), including the 79-route permission matrix, `shipping 4.7` and `tracking 4.8`.
-- Frontend build: passes; JS chunk 617.70 kB (size warning only).
+- Backend tests: **84/84 pass** (`site/backend`, PostgreSQL 16; test DB on `127.0.0.1:5433` with `LC_CTYPE='fa_IR'`), including the 85-route permission matrix, `shipping 4.7`, `tracking 4.8` and `warehouses 4.9`.
+- Frontend build: passes; JS chunk 632.96 kB (size warning only).
+- Note: a test DB created with `LC_CTYPE=C` silently breaks Persian fuzzy search (`pg_trgm` returns zero trigrams). Create the test/production DB with a Unicode-aware locale (e.g. `en_US.utf8` in Docker, `fa_IR` on this Windows host); no code change was needed.
 
 ## Phase 4 done and committed
 - 4.1 dashboard, 4.2 inventory, 4.10 pricing, 4.3 bulk/Excel — earlier commits.
@@ -12,12 +13,12 @@ Updated: 2026-12-05
 - 4.5 audit log and document printing — `b95b57d`.
 - 4.6 support tickets and chat — `c826064` (migration `010_tickets`, customer + admin UI, G11 test).
 - 4.7 shipping cost and pluggable providers — `9c104be` (WIP) + `e3a091c` (test/docs finish; 82/82).
-- 4.8 shipment tracking — the commit that follows this update: migration `011_tracking`, tracking-code registration on the existing order PATCH (no new route/permission), `shipped_at`/`delivered_at`, timeline + tracking events UI, pluggable optional `track()` on the shipping provider with honest `test` labelling and service-failure resilience, 83/83 tests.
+- 4.8 shipment tracking — `5162625` (migration `011_tracking`, tracking-code registration on order PATCH, shipped/delivered timestamps, timeline + tracking events UI, optional pluggable `track()`, 83/83).
+- 4.9 multi-warehouse — the commit that follows this update: additive migration `012_warehouses` (`warehouses`, `warehouse_stock`, `warehouse_transfers`), ledger always equals total stock, allocation rules, transfers between warehouses with event log + audit, per-warehouse stock for products and variants, startup/lazy ledger repair, admin UI and 6 permission-mapped routes (85-route matrix), `warehouses 4.9` test, 84/84.
 
 ## Remaining
-- Card 4.9 (multi-warehouse + backup/restore prerequisites): next.
 - Card 4.11 (payment gateways): implementable parts (dual-gateway abstraction, selection, idempotency, sandbox/real separation) — **real connection blocked** pending the employer's official gateway accounts/keys.
 - Real shipping + courier tracking connection (post/tipax/barbari): **blocked** — no contract/credentials; only the `fake` simulator exists and is labelled as such everywhere.
-- Code-split the 617 kB JS bundle (Vite chunk warning).
+- Code-split the 632 kB JS bundle (Vite chunk warning).
 - `kit.jsx` `w-full` CSS conflict (later class wins over `w-48`/`w-56`).
-- Browser UI smoke check for 4.6–4.8 pages; real SMS not tested.
+- Browser UI smoke check for 4.6–4.9 pages; real SMS not tested.
