@@ -9,6 +9,8 @@ export function loadConfig(env = process.env) {
     console.warn('[config] AUTH_SECRET تنظیم نشده؛ کلید موقت ساخته شد (با هر اجرا عوض می‌شود و توکن‌ها باطل می‌شوند).')
   }
   if (production && !env.DATABASE_URL) throw new Error('DATABASE_URL باید تنظیم شود (محیط production).')
+  if (production && !env.SITE_URL) throw new Error('SITE_URL باید تنظیم شود (محیط production؛ مثلاً https://example.ir).')
+  if (production && !env.CORS_ORIGIN) throw new Error('CORS_ORIGIN باید تنظیم شود (محیط production؛ دامنه‌های مجاز با کاما).')
   return {
     production,
     port: Number(env.PORT) || 3000,
@@ -30,7 +32,9 @@ export function loadConfig(env = process.env) {
     // روی production ارائه‌دهندهٔ فیک بدون این پرچم بالا نمی‌آید (هر کسی می‌توانست «پرداخت موفق» بزند)
     // کارت ۶.۵ — کلید عمومی VAPID برای مرورگر (کلید خصوصی فقط در ارائه‌دهندهٔ push از env خوانده می‌شود)
     pushVapidPublicKey: env.PUSH_VAPID_PUBLIC_KEY || '',
-    allowFakeProviders: env.ALLOW_FAKE_PROVIDERS === 'true',
+    // ارائه‌دهندهٔ فیک هرگز در production فعال نمی‌شود (پرچم ALLOW_FAKE_PROVIDERS فقط در dev/test اثر دارد)؛
+    // بازهم لایهٔ دوم در providers/index.js اگر فکی در production بالا بیاید استارت را متوقف می‌کند.
+    allowFakeProviders: !production && env.ALLOW_FAKE_PROVIDERS === 'true',
     dbPoolMax: Number(env.DB_POOL_MAX) || 10,
     dbSsl: env.DB_SSL === 'true', // برای دیتابیس‌های مدیریت‌شده (ابری) که SSL می‌خواهند
     dbSslCa: env.DB_SSL_CA || '', // مسیر فایل CA یا خود PEM؛ گواهی سرور با rejectUnauthorized:true سنجیده می‌شود
