@@ -3063,3 +3063,75 @@ test('G19: ورود دومرحله‌ای (۷.۱) — ثبت TOTP، اجبار �
   const list = (await call('GET', '/api/admin/audit?limit=100', { token: admin })).json
   assert.ok(Array.isArray(list) && list.some((a) => String(a.summary || '').includes('ورود دومرحله‌ای')), 'رویداد MFA در تاریخچه ثبت شده است')
 })
+
+/* ==================== کارت ۷.۳ — صف کارها ==================== */
+
+test('G20: صف کارها (۷.۳) — ارسال تبلیغاتی از صف، retry با backoff، مرگ کار پس از سقف، dedupe و بدون ارسال تکراری', async (t) => {
+  const { call, close, db, config, providers } = await boot({ jobsQueue: true }); t.after(close)
+  const jobsMod = await import('../src/jobs.js')
+  const deps = { db, config, providers }
+  const admin = await adminLogin(call)
+
+  // کاربر رضایت‌دار
+  const u = await call('POST', '/api/auth/register', { body: { name: 'صف‌ای', phone: '09363330000', password: 'Secret1234' } })
+  await call('PATCH', '/api/auth/marketing', { token: u.json.token, body: { consent: true } })
+  await call('PUT', '/api/admin/settings', { token: admin, body: { marketingEnabled: true } })
+
+  // ۱) حالت صف: درخواست مدیریتی سریع برمی‌گردد و به‌جای ارسال، کار ثبت می‌شود
+  const s = (await call('POST', '/api/admin/marketing/sends', { token: admin, body: { subject: 'از صف', body: 'سلام {{name}}', channels: 'sms', audience: 'all' } })).json
+  assert.equal(s.total, 1)
+  assert.equal(s.queued, 1, 'یک کار در صف ثبت شد')
+  assert.equal(s.sent, 0)
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM notifications WHERE status = 'sent'").get()).n, 0, 'هنوز چیزی ارسال نشده')
+  const job = (await db.query("SELECT id, kind, status, attempts FROM jobs WHERE status = 'pending' LIMIT 1")).rows[0]
+  assert.equal(job.kind, 'marketing.send')
+  assert.equal(Number((await db.prepare('SELECT count(*) AS n FROM jobs WHERE kind = ?').get('marketing.send')).n), 1, 'dedupe: فقط یک کار')
+
+  // ۲) worker: پردازش کار → ارسال + شمارندهٔ کمپین به‌روز؛ اجرای دوباره چیزی اضافه نمی‌کند
+  const r1 = await jobsMod.runDue(db, jobsMod.handlers, deps)
+  assert.equal(r1.processed, 1)
+  assert.equal((await db.prepare("SELECT sent, failed FROM marketing_sends WHERE id = ?").get(s.id)).sent, 1)
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM notifications WHERE status = 'sent'").get()).n, 1)
+  const again = await jobsMod.runDue(db, jobsMod.handlers, deps)
+  assert.equal(again.processed, 0, 'کار done دوباره اجرا نمی‌شود')
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM notifications WHERE status = 'sent'").get()).n, 1, 'بدون ارسال تکراری')
+
+  // ۳) retry با backoff: کارِ شکسته دوباره pending می‌شود (نه failed) و run_at آینده دارد؛ بعد از سقف تلاش، failed می‌شود
+  const seen = []
+  const testHandlers = { 'test.fail': async (_deps, p) => { seen.push(p.n); throw new Error('خرابی عمدی') } }
+  await jobsMod.enqueue(db, 'test.fail', { n: 1 }, { maxAttempts: 3 })
+  let stat = async () => (await db.query("SELECT status, attempts, run_at > now() AS later, last_error FROM jobs WHERE kind = 'test.fail' ORDER BY id DESC LIMIT 1")).rows[0]
+  let st1 = await stat()
+  await jobsMod.runDue(db, testHandlers, deps)
+  st1 = await stat()
+  assert.equal(st1.status, 'pending', 'پس از شکست اول، برای retry برمی‌گردد')
+  assert.equal(Number(st1.attempts), 1)
+  assert.equal(st1.later, true, 'backoff: run_at در آینده است')
+  assert.ok(st1.last_error.includes('خرابی'))
+  // backoff یعنی runDue فوری دوباره برنمی‌دارد؛ زمان را جلو می‌کشیم تا سررسید شود
+  for (let i = 2; i <= 3; i++) {
+    await db.prepare("UPDATE jobs SET run_at = now() - interval '1 min' WHERE kind = 'test.fail'").run()
+    await jobsMod.runDue(db, testHandlers, deps)
+  }
+  st1 = await stat()
+  assert.equal(st1.status, 'failed', 'پس از سقف تلاش، کار می‌میرد')
+  assert.equal(Number(st1.attempts), 3)
+  assert.equal(seen.length, 3, 'دقیقاً سه تلاش، نه بیشتر')
+  // کار مرده دوباره اجرا نمی‌شود
+  await db.prepare("UPDATE jobs SET run_at = now() - interval '1 min' WHERE kind = 'test.fail'").run()
+  await jobsMod.runDue(db, testHandlers, deps)
+  assert.equal(seen.length, 3)
+
+  // ۴) dedupe: enqueue با dedupe_key یکسان → null (ردیف دوباره ثبت نمی‌شود)
+  await jobsMod.enqueue(db, 'test.dedupe', {}, { dedupeKey: 'same' })
+  assert.equal(await jobsMod.enqueue(db, 'test.dedupe', {}, { dedupeKey: 'same' }), null)
+  assert.equal(Number((await db.prepare("SELECT count(*) AS n FROM jobs WHERE kind = 'test.dedupe'").get()).n), 1)
+
+  // ۵) کرشِ وسط کار: شکست handler هرگز صف را نمی‌شکند و کار بعدی پردازش می‌شود
+  await jobsMod.enqueue(db, 'test.fail', { n: 2 }, { maxAttempts: 1 })
+  await jobsMod.enqueue(db, 'test.ok', {}, { dedupeKey: 'ok1' })
+  const processed = { n: 0 }
+  const mixed = { 'test.fail': async () => { throw new Error('x') }, 'test.ok': async () => { processed.n++ } }
+  await jobsMod.runDue(db, mixed, deps)
+  assert.equal(processed.n, 1, 'کار سالم بعد از کار خراب پردازش شد')
+})

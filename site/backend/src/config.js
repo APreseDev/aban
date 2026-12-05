@@ -71,5 +71,8 @@ export function loadConfig(env = process.env) {
     cacheTtlMs: Number(env.CACHE_TTL_MS ?? 15_000),
     // ورود با کد پیامکی
     otp: { ttlSec: 300, resendSec: 60, maxPerHour: 5, maxAttempts: 5 },
+    // کارت ۷.۳ — صف کارها: JOBS_QUEUE=1 ⇒ پیامک/ایمیل تبلیغاتی از طریق جدول jobs و worker می‌رود (retry دار)
+    jobsQueue: env.JOBS_QUEUE === '1',
+    jobsPollMs: Number(env.JOBS_POLL_MS) || 5_000,
   }
 }

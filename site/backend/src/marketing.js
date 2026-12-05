@@ -24,7 +24,7 @@ async function audienceUsers(db, audience) {
   return db.prepare(`SELECT u.* ${base}`).all()
 }
 
-const logSend = (db, kind, channel, recipient, subject, body, status, error = '') =>
+export const logSend = (db, kind, channel, recipient, subject, body, status, error = '') =>
   db.prepare('INSERT INTO notifications (kind, channel, recipient, subject, body, status, error) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .run(kind, channel, recipient, subject, body, status, String(error).slice(0, 300))
 
@@ -41,8 +41,22 @@ export async function sendCampaign(deps, { subject, body, channels, audience, cr
   users = users.filter((u) => (wantSms && u.phone) || (wantEmail && u.email)) // فقط کسانی که راه تماس دارند
   const sendId = Number((await db.prepare('INSERT INTO marketing_sends (subject, body, channels, audience, total, created_by) VALUES (?, ?, ?, ?, ?, ?)').run(subject, body, channels, audience, users.length, createdBy ?? null)).lastInsertRowid)
   const kind = `marketing-${sendId}`
-  let sent = 0, failed = 0
   const siteUrl = String(config.siteUrl || '').replace(/\/$/, '')
+  // کارت ۷.۳ — حالت صف (JOBS_QUEUE=1): به‌جای ارسال حضوری در همین درخواست، یک کار به‌ازای هر گیرنده ثبت می‌شود؛
+  // درخواست مدیریتی بلافاصله برمی‌گردد و worker با retry/backoff می‌فرستد. پیش‌فرض (تست/توسعه) همان ارسال حضوری است.
+  if (config.jobsQueue) {
+    const { enqueue } = await import('./jobs.js')
+    let queued = 0
+    for (const u of users) {
+      const vars = { name: u.name || '', site: st.name || '', unsubscribe: `${siteUrl}/unsubscribe/?token=${u.unsubscribe_token}` }
+      const text = renderTemplate(body, vars)
+      const subj = renderTemplate(subject, vars)
+      if (wantSms && u.phone) { if (await enqueue(db, 'marketing.send', { sendId, channel: 'sms', recipient: u.phone, text, subject: subj }, { dedupeKey: `${sendId}:sms:${u.phone}` }) !== null) queued++ }
+      if (wantEmail && u.email) { if (await enqueue(db, 'marketing.send', { sendId, channel: 'email', recipient: u.email, text, subject: subj }, { dedupeKey: `${sendId}:email:${u.email}` }) !== null) queued++ }
+    }
+    return { id: sendId, total: users.length, queued, sent: 0, failed: 0 }
+  }
+  let sent = 0, failed = 0
   for (const u of users) {
     const vars = { name: u.name || '', site: st.name || '', unsubscribe: `${siteUrl}/unsubscribe/?token=${u.unsubscribe_token}` }
     const text = renderTemplate(body, vars)

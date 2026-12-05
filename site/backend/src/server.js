@@ -23,6 +23,12 @@ try {
   if (r.changed) console.log(`[warehouse] ledger synced: ${r.products} products, ${r.variants} variants`)
 } catch (e) { console.error('[warehouse] ledger sync failed:', e.message) }
 startAlertScheduler({ db, config, providers })
+// کارت ۷.۳ — worker صف کارها (فقط با JOBS_QUEUE=1؛ تست‌ها runDue را دستی صدا می‌زنند)
+if (config.jobsQueue) {
+  const { startJobsWorker, handlers } = await import('./jobs.js')
+  startJobsWorker({ db, config, providers }, handlers, { pollMs: config.jobsPollMs })
+  console.log('[jobs] queue worker started')
+}
 server.listen(config.port, () => console.log(`API → http://localhost:${config.port}/api/health  (PostgreSQL)`))
 
 startRateScheduler(db)
