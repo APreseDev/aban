@@ -29,6 +29,15 @@ const gzip = promisify(zlib.gzip)
 const LIST_CACHE = /^\/api\/(products|categories|brands|slides|banners|settings)\/?$/
 const LIVE_CACHE = /^\/api\/(stock|products\/[^/]+)\/?$/
 const CACHE_MAX_ENTRIES = 400
+// کلید کش فقط با پارامترهای whitelist ساخته می‌شود؛ رشتهٔ کوئری دلخواه (مثلاً ?x=1&y=2) کلید جدید نمی‌سازد
+// و کش با ورودی‌های بی‌اثر شلوغ/مسدود نمی‌شود.
+const CACHE_QUERY_WHITELIST = ['q', 'category', 'brand', 'sort', 'page', 'limit', 'min', 'max', 'sale', 'stock', 'facets', 'fields', 'ids', 'specs']
+const cacheKeyOf = (url) => {
+  const params = [...url.searchParams.entries()]
+    .filter(([k]) => CACHE_QUERY_WHITELIST.includes(k))
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+  return url.pathname + (params.length ? '?' + params.map(([k, v]) => `${k}=${v}`).join('&') : '')
+}
 
 export function createApp({ db, config, providers }) {
   const router = createRouter()
@@ -115,9 +124,9 @@ export function createApp({ db, config, providers }) {
         return pipeline(fs.createReadStream(file), res, () => {})
       }
 
-      // کش پاسخ‌های عمومی
-      const cacheable = req.method === 'GET' && (LIST_CACHE.test(url.pathname) || LIVE_CACHE.test(url.pathname))
-      const cacheKey = cacheable ? url.pathname + url.search : null
+      // کش پاسخ‌های عمومی: فقط GET بدون هدر Authorization (پاسخِ شخصی‌سازی‌شده کش نمی‌شود)
+      const cacheable = req.method === 'GET' && !req.headers.authorization && (LIST_CACHE.test(url.pathname) || LIVE_CACHE.test(url.pathname))
+      const cacheKey = cacheable ? cacheKeyOf(url) : null
       if (cacheable) {
         const hit = cache.get(cacheKey)
         if (hit && hit.ver === version && Date.now() - hit.at < cacheTtl) {
@@ -163,8 +172,9 @@ export function createApp({ db, config, providers }) {
         const gz = buf.length > 1024 ? await gzip(buf) : null
         const etag = `"${crypto.createHash('sha1').update(buf).digest('base64url').slice(0, 22)}"`
         const cc = LIVE_CACHE.test(url.pathname) ? 'public, no-cache' : 'public, max-age=10, stale-while-revalidate=60'
+        // اگر حین ساختِ پاسخ نسخهٔ کش عوض شده (نوشتنیِ موفقِ هم‌زمان)، این پاسخِ کهنه کش نمی‌شود
         if (cache.size >= CACHE_MAX_ENTRIES) cache.delete(cache.keys().next().value)
-        cache.set(cacheKey, { ver, at: Date.now(), buf, gz, etag, cc })
+        if (ver === version) cache.set(cacheKey, { ver, at: Date.now(), buf, gz, etag, cc })
         if (req.headers['if-none-match'] === etag) { res.writeHead(304, { ...headers, ETag: etag, 'Cache-Control': cc }); return res.end() }
         return sendBuf(200, buf, gz, { ETag: etag, 'Cache-Control': cc })
       }
