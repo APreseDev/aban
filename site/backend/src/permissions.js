@@ -294,7 +294,11 @@ export function projectUser(u, user) {
 export function canTransition(staffRole, from, to, paid = false) {
   if (staffRole === 'super_admin') return true // مدیر کل: اصلاح در هر جهت (رفتار قبلی سیستم حفظ می‌شود)
   if (from === to) return true
-  if (to === 'cancelled') return staffRole === 'finance' && !!paid && from !== 'delivered'
+  if (to === 'cancelled') {
+    if (from === 'delivered') return false // سفارش تحویل‌شده دیگر لغو نمی‌شود
+    if (paid) return staffRole === 'finance' // لغو سفارش پرداخت‌شده (و بازگردانی مبلغ) فقط مالی
+    return staffRole === 'sales' || staffRole === 'support' // لغو سفارش پرداخت‌نشده با فروش/پشتیبانی
+  }
   if (from === 'pending' && to === 'confirmed') return staffRole === 'sales'
   if (from === 'confirmed' && to === 'shipped') return staffRole === 'warehouse'
   return false // «ارسال‌شده → تحویل‌شده» فقط با super_admin
