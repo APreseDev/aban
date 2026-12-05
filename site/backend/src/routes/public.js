@@ -18,7 +18,7 @@ import { activeCampaigns } from '../campaigns.js'
 import { parseSubscription, subscribe, unsubscribe as pushUnsubscribe } from '../push.js'
 import * as wallet from '../wallet.js'
 import { quoteShipping, shippingCostFor, trackShipment, SHIP_METHODS } from '../shipping.js'
-import { hashPassword, verifyPassword, signToken, verifyToken, pwStamp } from '../auth.js'
+import { hashPassword, verifyPassword, signToken, verifyToken, pwStamp, needsRehash } from '../auth.js'
 import * as mfa from '../mfa.js'
 import { logAudit } from '../audit.js'
 
@@ -160,6 +160,12 @@ export function registerPublic(r, { db, config, needUser, providers }) {
     // برای جلوگیری از افشای وجود حساب، در هر دو حالت یک پیام یکسان می‌دهیم.
     const ok = u ? await verifyPassword(String(b.password ?? ''), u.password_hash) : (await verifyPassword('x', 's1$AAAAAAAAAAAAAAAAAAAAAA==$' + Buffer.alloc(64).toString('base64')), false)
     if (!ok) throw new HttpError(401, 'شماره یا رمز عبور اشتباه است.')
+    // ارتقای هش قدیمی به پارامترهای جاری scrypt در اولین ورود موفق (توکن‌های قبلی باطل می‌شوند — مثل تغییر رمز)
+    if (u && needsRehash(u.password_hash)) {
+      const fresh = await hashPassword(String(b.password ?? ''))
+      await db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(fresh, u.id)
+      u.password_hash = fresh
+    }
     // کارت ۷.۱ — ورود دومرحله‌ای فقط برای حساب‌های کارکنانی (role = admin):
     // فعال → توکن مرحلهٔ «verify» (۵ دقیقه)؛ اجباری‌بودن در تنظیمات و فعال‌نکردن کارمند → مرحلهٔ «enroll» (۱۰ دقیقه).
     if (u.role === 'admin') {
