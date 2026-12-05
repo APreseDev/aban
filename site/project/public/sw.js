@@ -1,12 +1,64 @@
-// کارت ۶.۵ — سرویس‌ورکر اعلان‌های وب. رفتار آفلاین در کارت ۶.۶ به همین فایل اضافه می‌شود.
-// این فایل در ریشهٔ سایت سرو می‌شود (public/) و در محدودهٔ کل سایت فعال است.
+// کارت ۶.۵ + ۶.۶ — سرویس‌ورکر: اعلان‌های وب + رفتار آفلاین محدود + به‌روزرسانی امن.
+// استراتژی: API همیشه شبکه؛ صفحه‌ها network-first با برگشت به نسخهٔ کش؛ فایل‌های استاتیک (نام هش‌دار)
+// cache-first. با هر تغییر این فایل، CACHE_VERSION یکی بالا برود تا کش‌های قدیمی در activate پاک شوند.
+const CACHE_VERSION = 'aban-v1'
+const PAGE_CACHE = `${CACHE_VERSION}-pages`
+const ASSET_CACHE = `${CACHE_VERSION}-assets`
+const PRECACHE = ['/', '/offline/', '/icon-192.png', '/manifest.webmanifest']
 
-self.addEventListener('install', () => self.skipWaiting())
-
-self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim())
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(PAGE_CACHE).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()))
 })
 
+self.addEventListener('activate', (event) => {
+  // به‌روزرسانی امن: نسخه‌های قبلی کش پاک و نسخهٔ جدید بلافاصله فعال می‌شود
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => !k.startsWith(CACHE_VERSION)).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  )
+})
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'SKIP_WAITING') self.skipWaiting()
+})
+
+const isStaticAsset = (url) => /^\/(assets\/|products\/|brands\/|slides\/|icons?[-/]|favicon|apple-touch-icon|logo\.|font)/.test(url.pathname) || /\.(js|css|png|jpg|jpeg|svg|webp|woff2?)$/.test(url.pathname)
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request
+  if (req.method !== 'GET') return
+  const url = new URL(req.url)
+  if (url.origin !== self.location.origin) return
+  if (url.pathname.startsWith('/api/')) return // دادهٔ فروشگاه همیشه تازه؛ آفلاین را خود برنامه مدیریت می‌کند
+
+  // صفحه‌ها (ناوبری): شبکه اول؛ خطا → آخرین نسخهٔ کش‌شده یا صفحهٔ آفلاین
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          const copy = res.clone()
+          caches.open(PAGE_CACHE).then((c) => c.put(req, copy)).catch(() => {})
+          return res
+        })
+        .catch(() => caches.match(req).then((hit) => hit || caches.match('/offline/'))),
+    )
+    return
+  }
+
+  // استاتیک: کش اول؛ نبود → شبکه و ذخیره برای دفعات بعد
+  if (isStaticAsset(url)) {
+    event.respondWith(
+      caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+        const copy = res.clone()
+        caches.open(ASSET_CACHE).then((c) => c.put(req, copy)).catch(() => {})
+        return res
+      })),
+    )
+  }
+})
+
+/* ---- اعلان‌های وب (کارت ۶.۵) ---- */
 self.addEventListener('push', (event) => {
   let data = {}
   try { data = event.data ? event.data.json() : {} } catch { data = { body: event.data && event.data.text() } }

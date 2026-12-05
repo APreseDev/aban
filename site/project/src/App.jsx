@@ -21,6 +21,7 @@ import Auth from './pages/Auth.jsx'
 import Account from './pages/Account.jsx'
 import TrackOrder from './pages/TrackOrder.jsx'
 import Unsubscribe from './pages/Unsubscribe.jsx'
+import Offline from './pages/Offline.jsx'
 import Pay from './pages/Pay.jsx'
 import PayFake from './pages/PayFake.jsx'
 import PayReturn from './pages/PayReturn.jsx'
@@ -71,6 +72,7 @@ const routes = [
   ['/account/', () => <Account />, 'حساب کاربری'],
   ['/track-order/', () => <TrackOrder />, 'پیگیری سفارش'],
   ['/unsubscribe/', () => <Unsubscribe />, 'لغو عضویت پیام‌های تبلیغاتی'],
+  ['/offline/', () => <Offline />, 'اتصال برقرار نیست'],
   ['/login/otp/', () => <OtpAuth mode="login" />, 'ورود با پیامک'],
   ['/forgot/', () => <OtpAuth mode="reset" />, 'فراموشی رمز'],
   ['/compare/', () => <Compare />, 'مقایسه محصولات'],
@@ -138,6 +140,10 @@ function Analytics() {
 function Site() {
   const { path } = useRouter()
   const { loading, error, site } = useData()
+  useEffect(() => {
+    // کارت ۶.۶ — ثبت سرویس‌ورکر (اعلان وب + رفتار آفلاین محدود)؛ در محیط‌های بدون SW خطا نادیده گرفته می‌شود
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {})
+  }, [])
   let el = <NotFound />, title = null, managed = false, matched = false
   for (const [pattern, render, t, own] of routes) {
     const params = matchRoute(pattern, path)
