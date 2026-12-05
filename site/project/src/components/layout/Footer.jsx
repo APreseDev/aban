@@ -7,12 +7,13 @@ import { assetUrl } from '../../api/client.js'
 import { faDigits } from '../../utils/format.js'
 
 const quick = [['صفحه اصلی', '/'], ['فروشگاه', '/shop/'], ['وبلاگ', '/blog/'], ['درباره ما', '/about-us/'], ['تماس با ما', '/contact/'], ['سبد خرید', '/cart/']]
-const useful = [['فروشگاه حضوری', '/contact/#store'], ['سوالات متداول', '/faq/'], ['قوانین و مقررات', '/rules/'], ['حریم خصوصی', '/privacy/'], ['پیگیری سفارشات', '/track-order/'], ['مرجوعی کالا', '/returns/'], ['همکاری و قیمت ویژه', '/partner/'], ['آپلود لیست متریال', '/materials/'], ['درخواست قیمت پروژه', '/rfq/'], ['ماشین‌حساب تاسیساتی', '/calculators/'], ['ثبت گارانتی', '/warranty/'], ['نصب و تعمیر', '/service/'], ['مقایسه محصولات', '/compare/'], ['علاقه‌مندی‌ها', '/wishlist/'], ['حساب کاربری', '/account/']]
+// فقط لینک‌های پرکاربرد؛ بقیهٔ مسیرها از هدر و صفحات خودشان در دسترس‌اند تا فوتر جمع‌وجور بماند
+const useful = [['پیگیری سفارشات', '/track-order/'], ['فروشگاه حضوری', '/contact/#store'], ['سوالات متداول', '/faq/'], ['مرجوعی کالا', '/returns/'], ['قوانین و مقررات', '/rules/'], ['حریم خصوصی', '/privacy/']]
 
 const Col = ({ title, links }) => (
   <nav aria-label={title}>
     <h2 className="mb-3 border-s-4 border-primary ps-2 text-[14px] font-semibold">{title}</h2>
-    <ul className="space-y-2 text-[13px] text-muted">{links.map(([t, to]) => <li key={t}><Link to={to} className="hover:text-primary">{t}</Link></li>)}</ul>
+    <ul className="space-y-1.5 text-[13px] text-muted">{links.map(([t, to]) => <li key={t}><Link to={to} className="hover:text-primary">{t}</Link></li>)}</ul>
   </nav>
 )
 
