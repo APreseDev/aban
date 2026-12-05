@@ -25,5 +25,5 @@ Updated: 2026-12-05
 - Card 4.11 (payment gateways): implementable parts (dual-gateway abstraction, selection, idempotency, sandbox/real separation) — **real connection blocked** pending the employer's official gateway accounts/keys.
 - Real shipping + courier tracking connection (post/tipax/barbari): **blocked** — no contract/credentials; only the `fake` simulator exists and is labelled as such everywhere.
 - Code-split the 632 kB JS bundle (Vite chunk warning).
-- `kit.jsx` `w-full` CSS conflict (later class wins over `w-48`/`w-56`).
+- ~~`kit.jsx` `w-full` CSS conflict~~ — fixed (2026-12-05): default `w-full` is dropped when another width class is given (`kit.jsx` `withWidth`).
 - Browser UI smoke check for 4.6–4.9 pages; real SMS not tested.

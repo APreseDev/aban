@@ -10,6 +10,14 @@ const messages = ['سلام، آیا امکان خرید اقساطی هست؟',
 const statuses = ['pending', 'pending', 'confirmed', 'confirmed', 'shipped', 'shipped', 'delivered', 'delivered', 'delivered', 'cancelled', 'pending', 'confirmed']
 
 export async function seedDemo(db) {
+  // مقاله‌های نمایشی وبلاگ (کارت ۵.۳): یک منتشرشده، یک پیش‌نویس، یک زمان‌دار — مستقل از گارد سفارش‌ها
+  if (!(await db.prepare('SELECT 1 AS x FROM articles LIMIT 1').get())) {
+    const insA = db.prepare('INSERT INTO articles (slug, title, excerpt, body, category, author, active, published_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    const body = 'این یک مقالهٔ نمایشی (دادهٔ فیک) است تا صفحهٔ وبلاگ و جزئیات مقاله قابل دیدن باشد.\n\nپاراگراف دوم نمونه؛ متن واقعی بعداً از پنل مدیریت، بخش «وبلاگ» نوشته می‌شود.'
+    await insA.run('demo-buying-guide', 'راهنمای خرید تجهیزات تأسیساتی (نمایشی)', 'خلاصهٔ نمایشی برای دیدن صفحهٔ فهرست وبلاگ.', body, 'آموزش', 'آبان (نمایشی)', 1, new Date(Date.now() - 7 * 86400_000).toISOString())
+    await insA.run('demo-draft', 'مقالهٔ پیش‌نویس (نمایشی)', 'این مقاله فقط در پنل دیده می‌شود و برای عموم ۴۰۴ است.', body, 'آموزش', 'آبان (نمایشی)', 0, null)
+    await insA.run('demo-scheduled', 'مقالهٔ زمان‌دار (نمایشی)', 'تاریخ انتشارش آینده است؛ تا آن موقع برای عموم ۴۰۴ است.', body, 'اخبار', 'آبان (نمایشی)', 1, new Date(Date.now() + 30 * 86400_000).toISOString())
+  }
   if (await db.prepare('SELECT 1 AS x FROM orders LIMIT 1').get()) return false
   // تصویر فیک محصولات (سه شکل مختلف برای هر دسته) و لوگوی فیک برندها (فایل‌های public/products و public/brands)
   await db.prepare("UPDATE products SET image = '/products/' || COALESCE((SELECT pc.slug FROM categories c JOIN categories pc ON pc.id = c.parent_id WHERE c.id = products.category_id), (SELECT c.slug FROM categories c WHERE c.id = products.category_id)) || '-' || (id % 3 + 1)::text || '.svg' WHERE image IS NULL").run()

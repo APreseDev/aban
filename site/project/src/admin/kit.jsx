@@ -22,9 +22,12 @@ export function Field({ label, error, hint, children, className = '' }) {
     </label>
   )
 }
-export const Input = (p) => <input {...p} className={`${inputCls} ${p.className || ''}`} />
-export const Select = ({ children, ...p }) => <select {...p} className={`${inputCls} ${p.className || ''}`}>{children}</select>
-export const Textarea = (p) => <textarea rows={3} {...p} className={`${inputCls} h-auto py-2 ${p.className || ''}`} />
+// «w-full» پیش‌فرض فقط وقتی اعمال شود که کلاس عرض دیگری (w-24 و…) داده نشده باشد؛
+// برنده را ترتیب کلاس‌ها در CSS تولیدشده تعیین می‌کند، نه ترتیب در رشتهٔ کلاس — پس حذف می‌کنیم.
+const withWidth = (cls, extra) => (/(^|\s)w-(?!full)/.test(extra || '') ? cls.replace(' w-full', '') : cls)
+export const Input = (p) => <input {...p} className={`${withWidth(inputCls, p.className)} ${p.className || ''}`} />
+export const Select = ({ children, ...p }) => <select {...p} className={`${withWidth(inputCls, p.className)} ${p.className || ''}`}>{children}</select>
+export const Textarea = (p) => <textarea rows={3} {...p} className={`${withWidth(inputCls, p.className)} h-auto py-2 ${p.className || ''}`} />
 export function Check({ label, ...p }) {
   return <label className="flex items-center gap-2 text-[13px] text-ink"><input type="checkbox" {...p} className="size-4 accent-[#A40D19]" />{label}</label>
 }
