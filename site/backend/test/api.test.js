@@ -2048,14 +2048,14 @@ async function makeStaff(db, config) {
   return out
 }
 
-test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۸۵×۶)', async (t) => {
+test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۸۹×۶)', async (t) => {
   const { call, close, db, config, routes } = await boot(); t.after(close)
   const staff = await makeStaff(db, config)
 
   // ۱) پوشش ثبت: هر مسیرِ ثبت‌شدهٔ /api/admin دقیقاً یک مجوزِ صریح دارد (مسیرِ بدون مجوز = خطا در همین تست)
   const registered = routes.filter((r) => r.path.startsWith('/api/admin')).map((r) => `${r.method} ${r.path}`).sort()
   const mapped = Object.keys(ROUTE_PERMISSIONS).sort()
-  assert.equal(registered.length, 85, `تعداد مسیرهای /api/admin باید ۸۵ باشد؛ الان ${registered.length} است`)
+  assert.equal(registered.length, 89, `تعداد مسیرهای /api/admin باید ۸۹ باشد؛ الان ${registered.length} است`)
   assert.deepEqual(mapped, registered, 'ROUTE_PERMISSIONS باید یک‌به‌یک با مسیرهای ثبت‌شده برابر باشد (نه کم، نه زیاد)')
   for (const [k, perm] of Object.entries(ROUTE_PERMISSIONS)) assert.ok(PERMISSIONS[perm], `مجوز ناشناخته برای ${k}: ${perm}`)
 
@@ -2604,3 +2604,68 @@ test('tracking 4.8: ثبت کد رهگیری، زمان ارسال، روند س
   assert.equal('tracking' in t3.json, false, 'بدون کد رهگیری نباید بخش رهگیری برگردد')
 })
 
+
+test('G12: وبلاگ و مقالات (۵.۳) + تحلیل بازدید (۵.۴) — انتشار، نقش محتوا، sitemap و تنظیمات', async (t) => {
+  const { call, close, db, config } = await boot({ siteUrl: 'https://aban.example' }); t.after(close)
+  const admin = (await call('POST', '/api/auth/login', { body: { phone: '09120000000', password: 'AdminPass123' } })).json.token
+
+  // ۱) پیش‌نویس: ساخته می‌شود ولی برای عموم دیده نمی‌شود
+  const draft = await call('POST', '/api/admin/articles', { token: admin, body: { slug: 'radiator-guide', title: 'راهنمای انتخاب رادیاتور', excerpt: 'هر چه باید بدانید', body: 'متن کامل مقاله', category: 'آموزش', author: 'آبان', active: false } })
+  assert.equal(draft.status, 201, JSON.stringify(draft.json))
+  assert.equal(draft.json.active, false)
+  assert.equal(draft.json.publishedAt, null)
+  assert.deepEqual((await call('GET', '/api/articles')).json.items, [])
+  assert.equal((await call('GET', '/api/articles/radiator-guide')).status, 404, 'پیش‌نویس برای عموم ۴۰۴ است')
+
+  // ۲) اعتبارسنجی: نامک تکراری/نامعتبر و عنوان خالی
+  assert.equal((await call('POST', '/api/admin/articles', { token: admin, body: { slug: 'radiator-guide', title: 'دوم', active: false } })).status, 409)
+  assert.equal((await call('POST', '/api/admin/articles', { token: admin, body: { slug: 'نامک با فاصله', title: 'عنوان', active: false } })).status, 400)
+  assert.equal((await call('POST', '/api/admin/articles', { token: admin, body: { slug: 'ok-slug', title: '', active: false } })).status, 400)
+  assert.equal((await call('POST', '/api/admin/articles', { token: admin, body: { slug: 'bad-date', title: 'عنوان', publishedAt: 'not-a-date', active: true } })).status, 400)
+
+  // ۳) انتشار با تاریخ گذشته → عمومی؛ تاریخ آینده → هنوز نه
+  const past = await call('PUT', '/api/admin/articles/1', { token: admin, body: { slug: 'radiator-guide', title: 'راهنمای انتخاب رادیاتور', excerpt: 'هر چه باید بدانید', body: 'متن کامل مقاله', category: 'آموزش', author: 'آبان', seoTitle: 'خرید رادیاتور', seoDescription: 'راهنمای کامل', active: true, publishedAt: '2026-11-01T09:00:00Z' } })
+  assert.equal(past.status, 200, JSON.stringify(past.json))
+  assert.equal(past.json.publishedAt, '2026-11-01T09:00:00.000Z')
+  const listed = (await call('GET', '/api/articles')).json
+  assert.equal(listed.items.length, 1)
+  assert.equal(listed.items[0].title, 'راهنمای انتخاب رادیاتور')
+  assert.equal(listed.items[0].body, undefined, 'متن کامل در فهرست فرستاده نمی‌شود')
+  const one = await call('GET', '/api/articles/radiator-guide')
+  assert.equal(one.status, 200)
+  assert.equal(one.json.seoTitle, 'خرید رادیاتور')
+  assert.equal(one.json.body, 'متن کامل مقاله')
+
+  const future = await call('POST', '/api/admin/articles', { token: admin, body: { slug: 'future-post', title: 'مقالهٔ زمان‌دار', active: true, publishedAt: '2999-01-01T00:00:00Z' } })
+  assert.equal(future.status, 201)
+  assert.equal((await call('GET', '/api/articles')).json.total, 1, 'مقالهٔ زمان‌دار هنوز عمومی نیست')
+  assert.equal((await call('GET', '/api/articles/future-post')).status, 404)
+  assert.equal((await call('GET', '/api/articles')).json.items.length, 1)
+
+  // ۴) نقش محتوا مجاز به نوشتن است؛ نقش انبار نه (ماتریس کامل در G1)
+  const staff = await makeStaff(db, config)
+  assert.equal((await call('GET', '/api/admin/articles', { token: staff.content.token })).status, 200)
+  assert.equal((await call('POST', '/api/admin/articles', { token: staff.content.token, body: { slug: 'writer-post', title: 'نوشتهٔ محتوا', active: false } })).status, 201)
+  assert.equal((await call('GET', '/api/admin/articles', { token: staff.warehouse.token })).status, 403)
+  assert.equal((await call('POST', '/api/admin/articles', { token: staff.warehouse.token, body: { slug: 'wh-post', title: 'x', active: false } })).status, 403)
+  assert.equal((await call('GET', '/api/admin/articles')).status, 401)
+
+  // ۵) sitemap: فقط مقالهٔ منتشرشده وارد می‌شود
+  const sm = await call('GET', '/sitemap.xml', { raw: true })
+  assert.ok(sm.text.includes('/blog/radiator-guide/'), 'مقالهٔ منتشرشده باید در sitemap باشد')
+  assert.ok(!sm.text.includes('/blog/future-post/'), 'مقالهٔ زمان‌دار نباید در sitemap باشد')
+
+  // ۶) حذف: مقالهٔ منتشرشده حذف → ۴۰۴ عمومی و خارج از sitemap
+  assert.equal((await call('DELETE', `/api/admin/articles/${future.json.id}`, { token: admin })).status, 204)
+  assert.equal((await call('DELETE', '/api/admin/articles/999999', { token: admin })).status, 404)
+  assert.ok(!(await call('GET', '/sitemap.xml', { raw: true })).text.includes('/blog/future-post/'))
+
+  // ۷) کارت ۵.۴ — شناسهٔ گوگل آنالیتیکس و کد تأیید Search Console در تنظیمات
+  const st = await call('PUT', '/api/admin/settings', { token: admin, body: { gaMeasurementId: 'G-ABCDEF1', gscVerification: 'google-site-verification-code_x-123' } })
+  assert.equal(st.status, 200, JSON.stringify(st.json))
+  const pub = (await call('GET', '/api/settings')).json
+  assert.equal(pub.gaMeasurementId, 'G-ABCDEF1')
+  assert.equal(pub.gscVerification, 'google-site-verification-code_x-123')
+  const bad = await call('PUT', '/api/admin/settings', { token: admin, body: { gscVerification: 'x'.repeat(201) } })
+  assert.equal(bad.status, 400, 'کد تأیید بیش از حد طولانی رد می‌شود')
+})

@@ -62,6 +62,9 @@ export const PERMISSIONS = {
   'rate.write': [],
   'instagram.read': ['content'],
   'instagram.write': ['content'],
+  // وبلاگ و مقالات (کارت ۵.۳): نوشتن و دیدنِ پیش‌نویس‌ها = نقش محتوا (و مدیر کل)
+  'article.read': ['content'],
+  'article.write': ['content'],
   // کاربران و همکاران
   'user.read': ['sales', 'support'],
   'user.reset': [],
@@ -86,7 +89,7 @@ export const PERMISSIONS = {
 /** مجوزهایی که مسیرِ HTTP ندارند و فقط روی داده اعمال می‌شوند (برای تست پوشش) */
 export const DATA_PERMISSIONS = new Set(['pii.customer'])
 
-/** «متد مسیر» → مجوزِ صریح. همهٔ ۸۵ مسیرِ /api/admin باید اینجا باشند (تست G1). */
+/** «متد مسیر» → مجوزِ صریح. همهٔ ۸۹ مسیرِ /api/admin باید اینجا باشند (تست G1). */
 export const ROUTE_PERMISSIONS = {
   // admin.js — محصولات، کاتالوگ، رسانه
   'POST /api/admin/products': 'product.write',
@@ -150,6 +153,11 @@ export const ROUTE_PERMISSIONS = {
   'GET /api/admin/dashboard': 'report.dashboard',
   'GET /api/admin/inventory': 'report.inventory',
   'GET /api/admin/stock-movements': 'report.movements',
+  // کارت ۵.۳ — وبلاگ و مقالات آموزشی
+  'GET /api/admin/articles': 'article.read',
+  'POST /api/admin/articles': 'article.write',
+  'PUT /api/admin/articles/:id': 'article.write',
+  'DELETE /api/admin/articles/:id': 'article.write',
   // کارت ۴.۹ — مدیریت چند انبار
   'GET /api/admin/warehouses': 'warehouse.read',
   'GET /api/admin/warehouses/:id/stock': 'warehouse.read',

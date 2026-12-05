@@ -78,3 +78,22 @@ export const couponCfg = {
     { key: 'active', label: 'فعال', type: 'check' },
   ],
 }
+
+export const articleCfg = {
+  title: 'وبلاگ و مقالات آموزشی', single: 'مقاله', path: '/api/admin/articles',
+  note: 'مقاله فقط وقتی «فعال» باشد و تاریخ انتشارش گذشته باشد برای عموم نمایش داده می‌شود و به نقشهٔ سایت اضافه می‌گردد. تاریخ آینده = انتشار زمان‌دار. متن مقاله را با یک خط خالی پاراگراف‌بندی کنید.',
+  columns: [{ h: 'عنوان', cell: (a) => a.title }, { h: 'نامک', cell: (a) => <span dir="ltr">{a.slug}</span> }, { h: 'دسته', cell: (a) => a.category || '—' }, { h: 'انتشار', cell: (a) => (a.publishedAt ? new Date(a.publishedAt).toLocaleDateString('fa-IR') : '—') }, { h: 'وضعیت', cell: act }],
+  blank: { slug: '', title: '', excerpt: '', body: '', cover: '', category: '', author: '', seoTitle: '', seoDescription: '', publishedAt: '', active: false },
+  fromItem: (a) => ({ slug: a.slug, title: a.title, excerpt: a.excerpt || '', body: a.body || '', cover: a.cover || '', category: a.category || '', author: a.author || '', seoTitle: a.seoTitle || '', seoDescription: a.seoDescription || '', publishedAt: a.publishedAt ? a.publishedAt.slice(0, 16) : '', active: a.active !== false }),
+  toBody: (f) => ({ slug: f.slug, title: f.title, excerpt: opt(f.excerpt), body: opt(f.body), cover: opt(f.cover), category: opt(f.category), author: opt(f.author), seoTitle: opt(f.seoTitle), seoDescription: opt(f.seoDescription), publishedAt: f.publishedAt ? new Date(f.publishedAt).toISOString() : undefined, active: f.active }),
+  fields: [
+    { key: 'title', label: 'عنوان', wide: true }, { key: 'slug', label: 'نامک (لاتین، بدون فاصله)', ltr: true },
+    { key: 'category', label: 'دسته' }, { key: 'author', label: 'نویسنده' },
+    { key: 'excerpt', label: 'خلاصه', type: 'textarea', wide: true },
+    { key: 'body', label: 'متن مقاله', type: 'textarea', wide: true },
+    { key: 'cover', label: 'تصویر شاخص (اختیاری)', type: 'image' },
+    { key: 'publishedAt', label: 'تاریخ و ساعت انتشار', type: 'datetime-local', hint: 'خالی = بدون انتشار (پیش‌نویس)' },
+    { key: 'active', label: 'فعال', type: 'check' },
+    { key: 'seoTitle', label: 'عنوان سئو (اختیاری)' }, { key: 'seoDescription', label: 'توضیح سئو (اختیاری)', wide: true },
+  ],
+}

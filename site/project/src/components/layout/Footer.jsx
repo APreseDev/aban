@@ -6,7 +6,7 @@ import { InstagramGlyph } from '../ui/Instagram.jsx'
 import { assetUrl } from '../../api/client.js'
 import { faDigits } from '../../utils/format.js'
 
-const quick = [['صفحه اصلی', '/'], ['فروشگاه', '/shop/'], ['درباره ما', '/about-us/'], ['تماس با ما', '/contact/'], ['سبد خرید', '/cart/']]
+const quick = [['صفحه اصلی', '/'], ['فروشگاه', '/shop/'], ['وبلاگ', '/blog/'], ['درباره ما', '/about-us/'], ['تماس با ما', '/contact/'], ['سبد خرید', '/cart/']]
 const useful = [['فروشگاه حضوری', '/contact/#store'], ['سوالات متداول', '/faq/'], ['قوانین و مقررات', '/rules/'], ['حریم خصوصی', '/privacy/'], ['پیگیری سفارشات', '/track-order/'], ['مرجوعی کالا', '/returns/'], ['همکاری و قیمت ویژه', '/partner/'], ['آپلود لیست متریال', '/materials/'], ['درخواست قیمت پروژه', '/rfq/'], ['ماشین‌حساب تاسیساتی', '/calculators/'], ['ثبت گارانتی', '/warranty/'], ['نصب و تعمیر', '/service/'], ['مقایسه محصولات', '/compare/'], ['علاقه‌مندی‌ها', '/wishlist/'], ['حساب کاربری', '/account/']]
 
 const Col = ({ title, links }) => (

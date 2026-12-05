@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { useRouter, matchRoute } from './router.jsx'
 import Header from './components/layout/Header.jsx'
 import Footer from './components/layout/Footer.jsx'
@@ -15,7 +15,8 @@ import Wishlist from './pages/Wishlist.jsx'
 import Brands from './pages/Brands.jsx'
 import Contact from './pages/Contact.jsx'
 import NotFound from './pages/NotFound.jsx'
-import AdminApp from './admin/AdminApp.jsx'
+// پنل مدیریت فقط برای مدیران لازم است؛ با lazy بودن، کد آن از chunk اصلی سایت جدا می‌شود
+const AdminApp = lazy(() => import('./admin/AdminApp.jsx'))
 import Auth from './pages/Auth.jsx'
 import Account from './pages/Account.jsx'
 import TrackOrder from './pages/TrackOrder.jsx'
@@ -26,6 +27,7 @@ import Invoice from './pages/Invoice.jsx'
 import OtpAuth from './pages/OtpAuth.jsx'
 import Compare from './pages/Compare.jsx'
 import Returns from './pages/Returns.jsx'
+import { Blog, Article } from './pages/Blog.jsx'
 import { Partner, Materials, Rfq } from './pages/B2b.jsx'
 import { Calculators, Warranty, Service } from './pages/Tasisat.jsx'
 import CompareBar from './components/shop/CompareBar.jsx'
@@ -53,6 +55,8 @@ function Category({ parent, child }) {
 const routes = [
   ['/', () => <Home />, null],
   ['/shop/', () => <Shop />, 'فروشگاه'],
+  ['/blog/', () => <Blog />, null, true],
+  ['/blog/:slug/', (p) => <Article key={p.slug} slug={p.slug} />, null, true],
   ['/cart/', () => <Cart />, 'سبد خرید'],
   ['/about-us/', () => <About />, 'درباره ما'],
   ['/faq/', () => <Faq />, 'پرسش‌های متداول'],
@@ -100,6 +104,35 @@ function ErrorScreen() {
   )
 }
 
+// کارت ۵.۴ — تحلیل بازدید: اسکریپت گوگل فقط با شناسهٔ معتبرِ تنظیم‌شده در پنل بارگذاری می‌شود؛
+// بدون مقدار، هیچ درخواست بیرونی نمی‌رود. کد تأیید Search Console هم فقط با الگوی امن تزریق می‌شود.
+function Analytics() {
+  const { site } = useData()
+  const gid = typeof site.gaMeasurementId === 'string' ? site.gaMeasurementId.trim() : ''
+  const gsc = typeof site.gscVerification === 'string' ? site.gscVerification.trim() : ''
+  useEffect(() => {
+    if (window.location.pathname.startsWith('/admin')) return
+    if (/^[A-Za-z0-9_-]{10,80}$/.test(gsc) && !document.head.querySelector('meta[name="google-site-verification"]')) {
+      const m = document.createElement('meta')
+      m.name = 'google-site-verification'
+      m.content = gsc
+      document.head.append(m)
+    }
+    if (/^G-[A-Z0-9]{4,20}$/.test(gid) && !document.head.querySelector('script[data-ga="1"]')) {
+      const s = document.createElement('script')
+      s.async = true
+      s.src = `https://www.googletagmanager.com/gtag/js?id=${gid}`
+      s.setAttribute('data-ga', '1')
+      document.head.append(s)
+      const c = document.createElement('script')
+      c.setAttribute('data-ga', '1')
+      c.text = `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','${gid}')`
+      document.head.append(c)
+    }
+  }, [gid, gsc])
+  return null
+}
+
 function Site() {
   const { path } = useRouter()
   const { loading, error, site } = useData()
@@ -126,6 +159,7 @@ function Site() {
       <main id="main">{loading ? <p role="status" className="py-24 text-center text-muted">در حال بارگذاری…</p> : error ? <ErrorScreen /> : el}</main>
       <div className="print:hidden"><Footer /></div>
       <FloatingSupport />
+      <Analytics />
       <CompareBar />
       <CartSync />
     </>
@@ -134,5 +168,6 @@ function Site() {
 
 export default function App() {
   const { path } = useRouter()
-  return path.startsWith('/admin') ? <AdminApp /> : <Site />
+  if (path.startsWith('/admin')) return <Suspense fallback={<p role="status" className="py-24 text-center text-muted">در حال بارگذاری…</p>}><AdminApp /></Suspense>
+  return <Site />
 }

@@ -77,6 +77,28 @@ export function registerPublic(r, { db, config, needUser, providers }) {
     return p
   })
 
+  /* ---------- وبلاگ و مقالات (کارت ۵.۳) ---------- */
+  // فقط مقاله‌های فعالِ منتشرشده (published_at <= now) برای عموم دیده می‌شوند؛ پیش‌نویس/زمان‌دار فقط در پنل.
+  const ARTICLE_LIST = 'id, slug, title, excerpt, cover, category, author, published_at AS "publishedAt"'
+  r.get('/api/articles', async ({ query }) => {
+    const limit = Math.min(Math.max(Number.parseInt(query.limit, 10) || 12, 1), 50)
+    const page = Math.max(Number.parseInt(query.page, 10) || 1, 1)
+    const where = ['active = 1', 'published_at IS NOT NULL', 'published_at <= now()']
+    const args = []
+    if (String(query.category || '').trim()) { where.push('category = ?'); args.push(String(query.category).trim()) }
+    const w = ` WHERE ${where.join(' AND ')}`
+    const total = (await db.prepare(`SELECT count(*) AS n FROM articles${w}`).get(...args)).n
+    const items = await db.prepare(`SELECT ${ARTICLE_LIST} FROM articles${w} ORDER BY published_at DESC, id DESC LIMIT ? OFFSET ?`).all(...args, limit, (page - 1) * limit)
+    const categories = (await db.prepare(`SELECT category AS name, count(*) AS n FROM articles${w} GROUP BY category ORDER BY n DESC`).all(...args)).filter((c) => c.name)
+    return { items, total, page, limit, categories }
+  })
+
+  r.get('/api/articles/:slug', async ({ params }) => {
+    const row = await db.prepare(`SELECT id, slug, title, excerpt, body, cover, category, author, seo_title AS "seoTitle", seo_description AS "seoDescription", published_at AS "publishedAt", updated_at AS "updatedAt" FROM articles WHERE slug = ? AND active = 1 AND published_at IS NOT NULL AND published_at <= now()`).get(params.slug)
+    if (!row) throw new HttpError(404, 'مقاله پیدا نشد.')
+    return row
+  })
+
   /* ---------- حساب کاربری ---------- */
   const publicUser = (u) => ({ id: u.id, name: u.name, phone: u.phone, role: u.role, staffRole: u.staff_role ?? null, perms: permsFor(u), phoneVerified: !!u.phone_verified_at, segment: u.segment || 'retail', partnerStatus: u.partner_status || 'none' })
   const session = (u) => ({ token: signToken({ sub: u.id, role: u.role, pv: pwStamp(u.password_hash) }, config.secret, config.tokenTtlSec), user: publicUser(u) })

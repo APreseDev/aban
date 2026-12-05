@@ -514,6 +514,63 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     ctx.status = 204
   })
 
+  // کارت ۵.۳ — وبلاگ و مقالات آموزشی (مهاجرت فقط افزودنی 012_articles)
+  const ARTICLE_COLS = 'id, slug, title, excerpt, body, cover, category, author, seo_title AS "seoTitle", seo_description AS "seoDescription", active::boolean AS active, published_at AS "publishedAt", created_at AS "createdAt", updated_at AS "updatedAt"'
+  const parseArticle = (b) => {
+    const body = v.obj(b)
+    let publishedAt = null
+    if (body.publishedAt != null && body.publishedAt !== '') {
+      publishedAt = new Date(body.publishedAt)
+      if (Number.isNaN(publishedAt.getTime())) throw new HttpError(400, 'تاریخ انتشار نامعتبر است.', { publishedAt: 'تاریخ انتشار نامعتبر است.' })
+    }
+    return {
+      slug: v.slug(body.slug, 'slug'),
+      title: v.str(body.title, 'title', { min: 2, max: 160, label: 'عنوان' }),
+      excerpt: v.optStr(body.excerpt, 'excerpt', { max: 500, label: 'خلاصه' }),
+      body: v.optStr(body.body, 'body', { max: 100_000, label: 'متن مقاله' }),
+      cover: v.optStr(body.cover, 'cover', { max: 500 }),
+      category: v.optStr(body.category, 'category', { max: 80, label: 'دسته' }),
+      author: v.optStr(body.author, 'author', { max: 80, label: 'نویسنده' }),
+      seoTitle: v.optStr(body.seoTitle, 'seoTitle', { max: 160, label: 'عنوان سئو' }),
+      seoDescription: v.optStr(body.seoDescription, 'seoDescription', { max: 300, label: 'توضیح سئو' }),
+      active: v.bool(body.active) ? 1 : 0,
+      publishedAt,
+    }
+  }
+  r.get(A('/articles'), needAdmin, async ({ query }) => {
+    const limit = Math.min(Math.max(Number.parseInt(query.limit, 10) || 50, 1), 100)
+    const page = Math.max(Number.parseInt(query.page, 10) || 1, 1)
+    const where = []
+    const args = []
+    if (String(query.q || '').trim()) {
+      const q = '%' + String(query.q).trim().replace(/[\\%_]/g, (c) => '\\' + c) + '%'
+      where.push('(title ILIKE ? OR slug ILIKE ?)'); args.push(q, q)
+    }
+    const w = where.length ? ` WHERE ${where.join(' AND ')}` : ''
+    const total = (await db.prepare(`SELECT count(*) AS n FROM articles${w}`).get(...args)).n
+    const items = await db.prepare(`SELECT id, slug, title, excerpt, cover, category, author, active::boolean AS active, published_at AS "publishedAt", updated_at AS "updatedAt" FROM articles${w} ORDER BY COALESCE(published_at, created_at) DESC, id DESC LIMIT ? OFFSET ?`).all(...args, limit, (page - 1) * limit)
+    return { items, total, page }
+  })
+  r.post(A('/articles'), needAdmin, async (ctx) => {
+    const a = parseArticle(ctx.body)
+    let id
+    try { id = Number((await db.prepare('INSERT INTO articles (slug, title, excerpt, body, cover, category, author, seo_title, seo_description, active, published_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(a.slug, a.title, a.excerpt, a.body, a.cover, a.category, a.author, a.seoTitle, a.seoDescription, a.active, a.publishedAt)).lastInsertRowid) }
+    catch (e) { if (isUnique(e)) throw new HttpError(409, 'این نامک قبلاً استفاده شده است.', { slug: 'تکراری' }); throw e }
+    ctx.status = 201
+    return (await db.prepare(`SELECT ${ARTICLE_COLS} FROM articles WHERE id = ?`).get(id))
+  })
+  r.put(A('/articles/:id'), needAdmin, async (ctx) => {
+    const id = v.int(ctx.params.id, 'id', { min: 1 })
+    const a = parseArticle(ctx.body)
+    const n = (await db.prepare('UPDATE articles SET slug=?, title=?, excerpt=?, body=?, cover=?, category=?, author=?, seo_title=?, seo_description=?, active=?, published_at=?, updated_at=now() WHERE id=?').run(a.slug, a.title, a.excerpt, a.body, a.cover, a.category, a.author, a.seoTitle, a.seoDescription, a.active, a.publishedAt, id)).changes
+    if (!n) throw new HttpError(404, 'مقاله پیدا نشد.')
+    return (await db.prepare(`SELECT ${ARTICLE_COLS} FROM articles WHERE id = ?`).get(id))
+  })
+  r.del(A('/articles/:id'), needAdmin, async (ctx) => {
+    if (!(await db.prepare('DELETE FROM articles WHERE id = ?').run(v.int(ctx.params.id, 'id', { min: 1 }))).changes) throw new HttpError(404, 'مقاله پیدا نشد.')
+    ctx.status = 204
+  })
+
   /* ---------- بنرها ---------- */
   const parseBanner = (b) => {
     v.obj(b)

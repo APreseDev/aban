@@ -14,7 +14,7 @@ export function can(perms, key) {
 export const NAV_PERM = {
   '': 'report.dashboard', products: 'product.read', inventory: 'report.inventory',
   categories: 'catalog.read', brands: 'catalog.read', slides: 'catalog.read', banners: 'catalog.read',
-  rate: 'rate.read', instagram: 'instagram.read', orders: 'order.read', returns: 'return.read',
+  rate: 'rate.read', instagram: 'instagram.read', articles: 'article.read', orders: 'order.read', returns: 'return.read',
   partners: 'partner.read', rfqs: 'rfq.read', warranties: 'warranty.read', services: 'service.read',
   questions: 'question.read', files: 'file.read', notifications: 'notification.read', coupons: 'coupon.read',
   messages: 'message.read', reviews: 'review.read', users: 'user.read', settings: 'settings.read',
