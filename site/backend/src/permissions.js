@@ -84,8 +84,9 @@ export const PERMISSIONS = {
   'user.role': [],
   // تاریخچهٔ تغییرات (کارت ۴.۵): فقط مدیر کل؛ رکوردها خودِ PII ندارند ولی رفتار مدیران را نشان می‌دهد.
   'audit.read': ['super_admin'],
-  // پایش خطا (کارت ۷.۴): لاگ‌ها بدون PII هستند؛ مشاهده/بستن با مدیر کل و پشتیبانی.
+  // پایش خطا (کارت ۷.۴): لاگ‌ها بدون PII هستند؛ مشاهده (error.read) و بستن/رفع (error.resolve) مجوزِ جدا دارند.
   'error.read': ['super_admin', 'support'],
+  'error.resolve': ['super_admin', 'support'],
   // صورتحساب الکترونیکی (کارت ۷.۶): فقط مدیر کل و مالی.
   'tax.read': ['super_admin', 'finance'],
   // تیکت و چت پشتیبانی (کارت ۴.۶): خواندن و پاسخ = مدیر کل و پشتیبانی.
@@ -163,7 +164,7 @@ export const ROUTE_PERMISSIONS = {
   'PATCH /api/admin/users/:id/role': 'user.role',
   'GET /api/admin/audit': 'audit.read',
   'GET /api/admin/errors': 'error.read',
-  'POST /api/admin/errors/:id/resolve': 'error.read',
+  'POST /api/admin/errors/:id/resolve': 'error.resolve',
   'GET /api/admin/tax-invoices': 'tax.read',
   'GET /api/admin/tickets': 'ticket.read',
   'GET /api/admin/tickets/:id': 'ticket.read',
