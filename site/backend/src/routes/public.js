@@ -38,6 +38,8 @@ export function registerPublic(r, { db, config, needUser, providers }) {
   const contactLimit = limiter(L.contact, 'contact')
   const reviewLimit = limiter(L.reviews, 'reviews')
   const shipQuoteLimit = limiter(L.shipQuote, 'shipquote')
+  // سقف جداگانهٔ بازکردن کارت هدیه: جلوگیری از حدس کد (کد ۱۲ نویسهٔ تصادفی است ولی حدس آنلاین هم نباید رایگان باشد)
+  const giftRedeemLimit = limiter(L.giftRedeem, 'giftredeem')
 
   // سفارش‌ها را با اقلامشان (یک پرسش برای همه) سریالایز می‌کند
   const withItems = async (orders) => {
@@ -310,7 +312,7 @@ export function registerPublic(r, { db, config, needUser, providers }) {
     const transactions = await db.prepare(`SELECT id, order_id AS "orderId", delta, reason, note, code, created_at AS "createdAt" FROM wallet_transactions WHERE user_id = ? ORDER BY id DESC LIMIT 100`).all(user.id)
     return { balance, enabled: (await getSettings(db)).walletEnabled, transactions }
   })
-  r.post('/api/gift-cards/redeem', needUser, async (ctx) => {
+  r.post('/api/gift-cards/redeem', needUser, giftRedeemLimit, async (ctx) => {
     const code = v.str(v.obj(ctx.body).code, 'code', { min: 4, max: 40, label: 'کد کارت هدیه' })
     const r = await wallet.redeemGiftCard(db, ctx.user.id, code)
     return { ok: true, amount: r.amount, balance: await wallet.balanceFor(db, ctx.user.id) }

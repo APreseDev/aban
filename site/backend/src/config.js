@@ -79,6 +79,8 @@ export function loadConfig(env = process.env) {
       ticket: { windowMs: 60 * 60_000, max: 10 },
       ticketMsg: { windowMs: 60 * 60_000, max: 60 },
       shipQuote: { windowMs: 60_000, max: 60 },
+      // حدس کد کارت هدیه در مسیر بازکردن (به‌ازای IP، جدا از سقف‌های ورود)
+      giftRedeem: { windowMs: 15 * 60_000, max: 10 },
     },
     bodyLimit: 100 * 1024,
     // کش پاسخ‌های عمومی کاتالوگ در حافظه (با هر تغییر/سفارش فوراً باطل می‌شود؛ این مدت فقط برای تغییرهای پس‌زمینه مثل نرخ دلار است)
