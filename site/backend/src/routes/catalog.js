@@ -64,7 +64,8 @@ export function registerCatalog(r, { db, config }) {
       return { items, total: items.length, page: 1, limit: ids.length, pages: 1 }
     }
     const limit = Math.min(Math.max(parseInt(query.limit, 10) || 24, 1), MAX_LIMIT)
-    const page = Math.min(Math.max(parseInt(query.page, 10) || 1, 1), 100000)
+    // سقف صفحه: OFFSET خیلی بزرگ (page تا ۱۰۰هزار) پرس‌وجوی پرهزینه روی دیتابیس می‌سازد
+    const page = Math.min(Math.max(parseInt(query.page, 10) || 1, 1), 500)
     const trgm = await hasTrgm(db)
     let fuzzy = false
     let W = buildWhere(query)
