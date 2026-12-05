@@ -86,6 +86,8 @@ export const PERMISSIONS = {
   'audit.read': ['super_admin'],
   // پایش خطا (کارت ۷.۴): لاگ‌ها بدون PII هستند؛ مشاهده/بستن با مدیر کل و پشتیبانی.
   'error.read': ['super_admin', 'support'],
+  // صورتحساب الکترونیکی (کارت ۷.۶): فقط مدیر کل و مالی.
+  'tax.read': ['super_admin', 'finance'],
   // تیکت و چت پشتیبانی (کارت ۴.۶): خواندن و پاسخ = مدیر کل و پشتیبانی.
   'ticket.read': ['super_admin', 'support'],
   'ticket.write': ['super_admin', 'support'],
@@ -162,6 +164,7 @@ export const ROUTE_PERMISSIONS = {
   'GET /api/admin/audit': 'audit.read',
   'GET /api/admin/errors': 'error.read',
   'POST /api/admin/errors/:id/resolve': 'error.read',
+  'GET /api/admin/tax-invoices': 'tax.read',
   'GET /api/admin/tickets': 'ticket.read',
   'GET /api/admin/tickets/:id': 'ticket.read',
   'PATCH /api/admin/tickets/:id': 'ticket.write',

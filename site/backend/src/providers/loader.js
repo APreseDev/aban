@@ -17,8 +17,10 @@ export const CONTRACTS = {
   email: ['sendEmail'],
   shipping: ['quote'],
   push: ['sendWebPush'],
+  // کارت ۷.۶ — سامانهٔ مؤدیان: ارسال صورتحساب الکترونیکی؛ پیش‌فرض «none» تا دسترسی رسمی نیامده
+  tax: ['submitInvoice'],
 }
-export const ENV_NAMES = { payment: 'PAYMENT_PROVIDER', installment: 'INSTALLMENT_PROVIDER', sms: 'SMS_PROVIDER', email: 'EMAIL_PROVIDER', shipping: 'SHIPPING_PROVIDER', push: 'PUSH_PROVIDER' }
+export const ENV_NAMES = { payment: 'PAYMENT_PROVIDER', installment: 'INSTALLMENT_PROVIDER', sms: 'SMS_PROVIDER', email: 'EMAIL_PROVIDER', shipping: 'SHIPPING_PROVIDER', push: 'PUSH_PROVIDER', tax: 'TAX_PROVIDER' }
 
 export async function loadProvider(kind, name) {
   if (!CONTRACTS[kind]) throw new Error(`نوع ارائه‌دهنده نامعتبر است: ${kind}`)

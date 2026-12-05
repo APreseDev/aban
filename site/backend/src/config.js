@@ -24,6 +24,8 @@ export function loadConfig(env = process.env) {
       // ارسال (پست/تیپاکس/باربری) — کارت ۴.۷؛ پیش‌فرض شبیه‌سازِ آزمایشی تا سرویس واقعی تهیه شود
       shipping: env.SHIPPING_PROVIDER || 'fake',
       push: env.PUSH_PROVIDER || 'fake',
+      // کارت ۷.۶ — سامانهٔ مؤدیان: پیش‌فرض «none»؛ اتصال واقعی فقط با دسترسی رسمی کارفرما (TAX_PROVIDER + کلیدها)
+      tax: env.TAX_PROVIDER || 'none',
     },
     // روی production ارائه‌دهندهٔ فیک بدون این پرچم بالا نمی‌آید (هر کسی می‌توانست «پرداخت موفق» بزند)
     // کارت ۶.۵ — کلید عمومی VAPID برای مرورگر (کلید خصوصی فقط در ارائه‌دهندهٔ push از env خوانده می‌شود)

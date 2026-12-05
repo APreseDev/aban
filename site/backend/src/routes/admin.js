@@ -19,6 +19,7 @@ import { fire, notifyOrderStatus } from '../notify.js'
 import { sendCampaign, parseSendBody } from '../marketing.js'
 import { broadcast, parseBroadcast } from '../push.js'
 import * as wallet from '../wallet.js'
+import * as tax from '../tax.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -783,6 +784,8 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     ctx.audit = { entity: 'order', entityId: id, summary: notes.join('؛ ') }
     const o = await db.prepare('SELECT * FROM orders WHERE id = ?').get(id)
     if (status != null && cur.status !== status) fire(notifyOrderStatus({ db, config, providers }, o, status))
+    // کارت ۷.۶ — با نخستین تحویل، صورتحساب الکترونیکی به صف می‌رود (فقط با JOBS_QUEUE=1 و ارائه‌دهندهٔ فعال ارسال می‌شود)
+    if (status === 'delivered' && cur.status !== 'delivered' && config.jobsQueue) await tax.enqueueInvoiceForOrder(db, { id })
     return (await withItems([o], ctx.user))[0]
   })
   // گزارش پیامک/ایمیل‌های ارسالی (با ارائه‌دهندهٔ فیک: فقط ثبت می‌شود)؛ گیرنده برای نقش‌های بدون PII ماسک می‌شود
@@ -934,6 +937,13 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     if (!row) throw new HttpError(404, 'خطا پیدا نشد.')
     ctx.audit = { entity: 'error', entityId: id, summary: `بستن خطای ثبت‌شده #${id}` }
     return { ok: true }
+  })
+  // کارت ۷.۶ — وضعیت صورتحساب‌های الکترونیکی (سامانهٔ مؤدیان): نتیجهٔ ارسال/خطا، بدون payload
+  r.get(A('/tax-invoices'), needAdmin, async (ctx) => {
+    const limit = Math.min(Math.max(parseInt(ctx.query.limit, 10) || 100, 1), 300)
+    return db.prepare(`SELECT t.id, t.order_id AS "orderId", o.code AS "orderCode", t.status, t.attempts, t.receipt,
+        t.last_error AS "lastError", t.created_at AS "createdAt", t.updated_at AS "updatedAt"
+      FROM tax_invoices t LEFT JOIN orders o ON o.id = t.order_id ORDER BY t.id DESC LIMIT ?`).all(limit)
   })
   const stockCount = async () => {
     const th = (await getSettings(db)).lowStockThreshold

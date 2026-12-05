@@ -99,7 +99,11 @@ export async function handleMarketingSend(deps, p) {
 
 const bump = (db, sendId, col) => db.prepare(`UPDATE marketing_sends SET ${col === 'sent' ? 'sent' : 'failed'} = ${col === 'sent' ? 'sent' : 'failed'} + 1 WHERE id = ?`).run(sendId)
 
+// کارت ۷.۶ — صورتحساب الکترونیکی سامانهٔ مؤدیان از صف می‌رود (تنها وقتی ارائه‌دهنده فعال باشد ارسال می‌شود)
+import { handleTaxInvoice } from './tax.js'
+
 /** همهٔ هندلرهای پروژه؛ در worker و تست‌ها استفاده می‌شود */
 export const handlers = {
   'marketing.send': handleMarketingSend,
+  'tax.invoice': handleTaxInvoice,
 }

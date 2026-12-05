@@ -2048,14 +2048,14 @@ async function makeStaff(db, config) {
   return out
 }
 
-test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۱۰۴×۶)', async (t) => {
+test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۱۰۵×۶)', async (t) => {
   const { call, close, db, config, routes } = await boot(); t.after(close)
   const staff = await makeStaff(db, config)
 
   // ۱) پوشش ثبت: هر مسیرِ ثبت‌شدهٔ /api/admin دقیقاً یک مجوزِ صریح دارد (مسیرِ بدون مجوز = خطا در همین تست)
   const registered = routes.filter((r) => r.path.startsWith('/api/admin')).map((r) => `${r.method} ${r.path}`).sort()
   const mapped = Object.keys(ROUTE_PERMISSIONS).sort()
-  assert.equal(registered.length, 104, `تعداد مسیرهای /api/admin باید ۱۰۴ باشد؛ الان ${registered.length} است`)
+  assert.equal(registered.length, 105, `تعداد مسیرهای /api/admin باید ۱۰۵ باشد؛ الان ${registered.length} است`)
   assert.deepEqual(mapped, registered, 'ROUTE_PERMISSIONS باید یک‌به‌یک با مسیرهای ثبت‌شده برابر باشد (نه کم، نه زیاد)')
   for (const [k, perm] of Object.entries(ROUTE_PERMISSIONS)) assert.ok(PERMISSIONS[perm], `مجوز ناشناخته برای ${k}: ${perm}`)
 
@@ -3185,4 +3185,66 @@ test('G21: پایش خطا (۷.۴) — مرگ کار در error_log، scrub دا
   const { lastInsertRowid: cid } = await db.prepare('INSERT INTO users (phone, name, password_hash, role, staff_role) VALUES (?, ?, ?, ?, ?)').run('09364440001', 'محتوایی', hashPw, 'admin', 'content')
   const ctoken = signToken({ sub: cid, pv: pwStamp(hashPw) }, config.secret, 3600)
   assert.equal((await call('GET', '/api/admin/errors', { token: ctoken })).status, 403, 'محتوا مجوز پایش خطا ندارد')
+})
+
+/* ==================== کارت ۷.۶ — سامانهٔ مؤدیان (صورتحساب الکترونیکی) ==================== */
+
+test('G22: سامانهٔ مؤدیان (۷.۶) — صورتحساب با تحویل به صف می‌رود، ارسال آزمایشی با رسید، بدون تکرار، وضعیت در پنل', async (t) => {
+  const { call, close, db, config, providers } = await boot({ jobsQueue: true, providers: { payment: 'fake', installment: 'fake', sms: 'fake', email: 'fake', shipping: 'fake', push: 'fake', tax: 'fake' } }); t.after(close)
+  const jobsMod = await import('../src/jobs.js')
+  const taxMod = await import('../src/tax.js')
+  const deps = { db, config, providers }
+  const admin = await adminLogin(call)
+  const p = await db.prepare("SELECT id FROM products WHERE slug = 'mock-faucet-black' AND in_stock = 1").get()
+
+  // ۱) سفارش تا «تحویل‌شده» جلو می‌رود (مدیر کل همهٔ گذارها را دارد)
+  const u = await call('POST', '/api/auth/register', { body: { name: 'خریدار مالیاتی', phone: '09365550000', password: 'Secret1234' } })
+  const o = (await call('POST', '/api/orders', { token: u.json.token, body: { customer, items: [{ productId: p.id, qty: 1 }] } })).json
+  for (const st of ['confirmed', 'shipped', 'delivered']) assert.equal((await call('PATCH', `/api/admin/orders/${o.id}`, { token: admin, body: { status: st } })).status, 200)
+
+  // ۲) با نخستین تحویل، ردیف tax_invoices + کار صف ثبت شده (هنوز ارسال نشده)
+  const row = (await db.query('SELECT status, attempts, receipt FROM tax_invoices WHERE order_id = $1', [o.id])).rows[0]
+  assert.ok(row, 'ردیف صورتحساب ساخته شد')
+  assert.equal(row.status, 'queued')
+  const jobCount = Number((await db.prepare("SELECT count(*) AS n FROM jobs WHERE kind = 'tax.invoice'").get()).n)
+  assert.equal(jobCount, 1, 'dedupe: یک کار')
+
+  // ۳) worker: ارسال آزمایشی → رسید؛ اجرای دوباره چیزی نمی‌فرستد
+  const r1 = await jobsMod.runDue(db, jobsMod.handlers, deps)
+  assert.equal(r1.processed, 1)
+  const after = (await db.query('SELECT status, receipt FROM tax_invoices WHERE order_id = $1', [o.id])).rows[0]
+  assert.equal(after.status, 'sent')
+  assert.match(after.receipt, /^SBX-/)
+  await jobsMod.runDue(db, jobsMod.handlers, deps) // کار done است؛ چیزی اضافه نمی‌شود
+  assert.equal(Number((await db.prepare('SELECT count(*) AS n FROM tax_invoices WHERE order_id = ?').get(o.id)).n), 1)
+
+  // ۴) payload درست ساخته می‌شود: فروشنده از تنظیمات، اقلام از سفارش، مالیات از vatPercent
+  await call('PUT', '/api/admin/settings', { token: admin, body: { sellerName: 'فروشگاه آبان', sellerEconomicCode: '411119876543', vatPercent: 10 } })
+  const orderRow = await db.prepare('SELECT * FROM orders WHERE id = ?').get(o.id)
+  const payload = await taxMod.buildInvoicePayload(db, orderRow)
+  assert.equal(payload.seller.name, 'فروشگاه آبان')
+  assert.equal(payload.items.length >= 1, true)
+  assert.equal(payload.vatPercent, 10)
+  assert.equal(payload.vatAmount, Math.round(payload.subtotal * 0.1))
+  assert.ok(!JSON.stringify(payload.buyer).includes('09365550'), 'تلفن مشتری در payload نیست')
+
+  // ۵) ارائه‌دهندهٔ غیرفعال (پیش‌فرض none): handler خطا می‌دهد و وضعیت ردیف error می‌شود (retry مکانیزم صف)
+  const noneBoot = await boot(); t.after(noneBoot.close)
+  assert.equal(noneBoot.providers.tax.enabled, false, 'پیش‌فرض بدون اتصال است')
+  // سفارش واقعی در boot دوم می‌سازیم (FK روی order_id است، ردیف بدون سفارش ممکن نیست)
+  const nu = await noneBoot.call('POST', '/api/auth/register', { body: { name: 'خریدار دوم', phone: '09365550001', password: 'Secret1234' } })
+  const np = await noneBoot.db.prepare("SELECT id FROM products WHERE slug = 'mock-faucet-black' AND in_stock = 1").get()
+  const no = (await noneBoot.call('POST', '/api/orders', { token: nu.json.token, body: { customer, items: [{ productId: np.id, qty: 1 }] } })).json
+  await taxMod.enqueueInvoiceForOrder(noneBoot.db, { id: no.id })
+  const nrow = (await noneBoot.db.query('SELECT status FROM tax_invoices WHERE order_id = $1', [no.id])).rows[0]
+  assert.equal(nrow.status, 'queued')
+  let threw = false
+  try { await taxMod.handleTaxInvoice({ db: noneBoot.db, config: noneBoot.config, providers: noneBoot.providers }, { orderId: no.id }) } catch { threw = true }
+  assert.equal(threw, true, 'با ارائه‌دهندهٔ غیرفعال، ارسال رد می‌شود')
+  assert.equal(((await noneBoot.db.query('SELECT status FROM tax_invoices WHERE order_id = $1', [no.id])).rows[0]).status, 'error')
+
+  // ۶) فهرست مدیریتی: فقط مدیر کل/مالی؛ ردیف‌ها بدون payload
+  const list = (await call('GET', '/api/admin/tax-invoices', { token: admin })).json
+  assert.ok(Array.isArray(list) && list.some((x) => x.orderId === o.id && x.status === 'sent'))
+  assert.equal(list.every((x) => !('payload' in x)), true)
 })
