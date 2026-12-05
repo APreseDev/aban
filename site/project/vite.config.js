@@ -9,6 +9,8 @@ const base = process.env.VITE_BASE || '/aban/'
 
 export default defineConfig({
   base,
+  // دادهٔ نمایشی (mock) جلوی chunk اصلی را کمی بالای 500kB برده؛ هشدار تا 600kB بسته می‌شود
+  build: { chunkSizeWarningLimit: 600 },
   plugins: [
     react(),
     tailwindcss(),

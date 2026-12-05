@@ -18,6 +18,11 @@ export const products = [
   { id: 10, slug: 'mock-toilet', name: 'توالت فرنگی (نمونه)', category: 'sanitary', brand: 'Lido', price: 7600000, oldPrice: 8200000, inStock: true, short: 'نمونه نمایشی.', specs: [] },
   { id: 11, slug: 'mock-hood', name: 'هود آشپزخانه (نمونه)', category: 'kitchen', brand: 'Midea', price: 11200000, inStock: true, short: 'نمونه نمایشی.', specs: [] },
   { id: 12, slug: 'mock-cooler', name: 'کولر آبی (نمونه)', category: 'cooling', brand: 'Tek', price: 12900000, inStock: true, short: 'نمونه نمایشی.', specs: [] },
+  { id: 13, slug: 'mock-tiles-wall-glossy', name: 'کاشی دیواری براق ۶۰×۱۲۰ (نمونه)', category: 'tiles-ceramics', brand: 'Clay Berg', price: 1850000, oldPrice: 2100000, inStock: true,
+    short: 'نمونه نمایشی برای دستهٔ کاشی و سرامیک. مشخصات واقعی بعداً با کاتالوگ اصلی جایگزین می‌شود.',
+    specs: [['جنس', 'سرامیک'], ['ابعاد', '۶۰×۱۲۰']],
+    variants: [{ name: 'سفید', price: 1850000, inStock: true }, { name: 'طوسی', price: 1920000, inStock: true }] },
+  { id: 14, slug: 'mock-ceramic-floor-matte', name: 'سرامیک کف مات ۸۰×۸۰ (نمونه)', category: 'tiles-ceramics', brand: 'Quaxel', price: 2350000, inStock: true, short: 'نمونه نمایشی.', specs: [] },
 ]
 
 // ⚠️ نمونه‌های بیشتر برای پر شدن کاروسل‌ها (تولید خودکار، نمایشی)
@@ -31,6 +36,7 @@ const extra = {
   'drip-irrigation': [['شلنگ قطره‌ای', 'Rain Point'], ['شیر برقی', 'Rain Point'], ['اتصال سه‌راهی', 'Rain Point'], ['فیلتر آبیاری', 'Rain Point'], ['تایمر آبیاری', 'Rain Point'], ['رابط شلنگ', 'Rain Point']],
   cleaning: [['جرم‌گیر', 'Almas Kavir'], ['پولیش', 'Yusan'], ['شوینده', 'Nanoshin'], ['لکه‌بر', 'Yusan'], ['ضدعفونی', 'Nanoshin'], ['براق‌کننده', 'Almas Kavir']],
   tools: [['دریل شارژی', 'Makita'], ['آچار', 'Parkside'], ['پمپ آب', 'Makita'], ['متر لیزری', 'Parkside'], ['سنگ فرز', 'Makita'], ['جعبه ابزار', 'Parkside']],
+  'tiles-ceramics': [['کاشی دیواری مات', 'Clay Berg'], ['کاشی کف طرح چوب', 'Clay Berg'], ['سرامیک پرکار', 'Quaxel'], ['کاشی نما', 'Quaxel'], ['کاشی بین‌کابینتی', 'Clay Berg'], ['گرانیت کف', 'Quaxel']],
 }
 let nextId = 13
 Object.entries(extra).forEach(([category, list]) => {
