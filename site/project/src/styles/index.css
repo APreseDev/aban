@@ -51,6 +51,28 @@ button, input, select, textarea { font: inherit; color: inherit; }
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
 
+/* کارت ۷.۵ — حالت تاریک: فقط پالت رنگ عوض می‌شود (متغیرهای @theme)؛ چیدمان RTL دست نمی‌خورد.
+   bg-white/ hover:bg-white/ focus:bg-white کلاس‌های سفیدِ ثابت‌اند و جداگانه به رنگ کارت تاریک می‌روند؛
+   text-white (روی دکمه‌های سرمه‌ای/قرمز) عمداً سفید می‌ماند. */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --color-ink: #E8E6E3;
+  --color-graphite: #C9C6C2;
+  --color-muted: #B3B0AC;
+  --color-subtle: #98948F;
+  --color-snow: #232629;
+  --color-silver: #3C4043;
+  --color-charcoal: #16181B;
+  --shadow-raised: 0 2px 8px 0 rgba(0, 0, 0, 0.55);
+}
+[data-theme="dark"] body,
+[data-theme="dark"] html { background: #101214; }
+[data-theme="dark"] .bg-white { background-color: #1E2124; }
+[data-theme="dark"] .hover\:bg-white:hover { background-color: #26292C; }
+[data-theme="dark"] .focus\:bg-white:focus { background-color: #1E2124; }
+[data-theme="dark"] img { filter: brightness(0.95); }
+[data-theme="dark"] .invert { filter: invert(1) brightness(0.9); }
+
 /* اسلایدر دوسر قیمت */
 .range-dual { position: relative; height: 24px; }
 .range-dual .rail, .range-dual .track { position: absolute; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; }

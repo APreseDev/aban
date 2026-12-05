@@ -9,6 +9,8 @@ import { useAuth } from '../../context/AuthContext.jsx'
 import { useWishlist } from '../../context/WishlistContext.jsx'
 import { toFa, faDigits, normalizeFa, searchKeys } from '../../utils/format.js'
 import { api } from '../../api/client.js'
+import { useTheme } from '../../context/ThemeContext.jsx'
+import { useLang } from '../../i18n/index.jsx'
 
 export function Logo({ light }) {
   const { site } = useData()
@@ -40,12 +42,32 @@ const icons = {
 }
 export { Icon, icons }
 
-const navLinks = [['خانه', '/'], ['فروشگاه', '/shop/'], ['درباره ما', '/about-us/'], ['تماس با ما', '/contact/'], ['پیگیری سفارشات', '/track-order/'], ['فروشگاه حضوری', '/contact/#store']]
+const navLinks = [['nav.home', '/'], ['nav.shop', '/shop/'], ['nav.about', '/about-us/'], ['nav.contact', '/contact/'], ['nav.track', '/track-order/'], ['nav.store', '/contact/#store']]
+
+// کارت ۷.۵ — کلیدهای حالت نمایش و زبان در نوار بالای هدر؛ انتخاب‌ها در localStorage می‌مانند
+export function ThemeAndLang() {
+  const { dark, toggle } = useTheme()
+  const { lang, setLang, t } = useLang()
+  return (
+    <span className="flex items-center gap-2">
+      <button type="button" onClick={toggle} aria-label={t('top.theme')} title={t('top.theme')} className="hover:text-gold" aria-pressed={dark}>
+        {dark
+          ? <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5 5l1.7 1.7M17.3 17.3 19 19M19 5l-1.7 1.7M6.7 17.3 5 19" /></svg>
+          : <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z" /></svg>}
+      </button>
+      <span aria-hidden className="h-4 w-px bg-white/30" />
+      <button type="button" onClick={() => setLang(lang === 'fa' ? 'en' : 'fa')} aria-label={t('top.lang')} title={t('top.lang')} className="font-medium hover:text-gold" dir="ltr">
+        {lang === 'fa' ? 'EN' : 'فا'}
+      </button>
+    </span>
+  )
+}
 
 export default function Header() {
   const { path, navigate } = useRouter()
   const { count } = useCart()
   const { user } = useAuth()
+  const { t: tr } = useLang()
   const { categories, notice, products, site, online } = useData()
   const { ids: wishIds } = useWishlist()
   const [focusId, setFocusId] = useState(null)
@@ -125,6 +147,8 @@ export default function Header() {
               <Icon d={icons.cart} /> سبد خرید
               <span className="grid h-4 min-w-4 place-items-center rounded-full bg-primary px-1 text-[11px] leading-none">{toFa(count)}</span>
             </Link>
+            <span aria-hidden className="h-4 w-px bg-white/30" />
+            <ThemeAndLang />
           </div>
           <ul className="hidden items-center gap-5 md:flex">
             <li className="flex items-center gap-1.5"><Icon d={icons.shield} /> ضمانت اصالت کالا</li>
@@ -164,10 +188,10 @@ export default function Header() {
 
           <nav aria-label="منوی اصلی" className="me-auto hidden lg:block">
             <ul className="flex items-center gap-1">
-              {navLinks.map(([t, to]) => (
-                <li key={t}>
+              {navLinks.map(([key, to]) => (
+                <li key={key}>
                   <Link to={to} aria-current={active(to) ? 'page' : undefined}
-                    className={`block whitespace-nowrap border-b-2 px-2.5 py-2 text-[13px] transition-colors duration-200 hover:text-primary ${active(to) ? 'border-primary font-semibold text-primary' : 'border-transparent'}`}>{t}</Link>
+                    className={`block whitespace-nowrap border-b-2 px-2.5 py-2 text-[13px] transition-colors duration-200 hover:text-primary ${active(to) ? 'border-primary font-semibold text-primary' : 'border-transparent'}`}>{tr(key)}</Link>
                 </li>
               ))}
             </ul>
@@ -180,7 +204,7 @@ export default function Header() {
           <nav aria-label="منوی موبایل" className="max-h-[70vh] overflow-y-auto border-t border-silver/50 bg-white lg:hidden">
             <Container className="py-2">
               <ul>
-                {[...navLinks, [user ? 'حساب کاربری' : 'ورود / ثبت‌نام', user ? '/account/' : '/login/']].map(([t, to]) => <li key={t}><Link to={to} className="block rounded-md px-3 py-2.5 text-[14px] font-medium hover:text-primary">{t}</Link></li>)}
+                {[...navLinks, [user ? 'top.account' : 'top.login', user ? '/account/' : '/login/']].map(([key, to]) => <li key={key}><Link to={to} className="block rounded-md px-3 py-2.5 text-[14px] font-medium hover:text-primary">{tr(key)}</Link></li>)}
               </ul>
               <p className="mt-2 border-t border-silver/50 px-3 pt-3 text-[12px] text-subtle">دسته‌بندی‌ها</p>
               <ul>
