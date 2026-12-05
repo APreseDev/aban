@@ -38,7 +38,7 @@ const extra = {
   tools: [['دریل شارژی', 'Makita'], ['آچار', 'Parkside'], ['پمپ آب', 'Makita'], ['متر لیزری', 'Parkside'], ['سنگ فرز', 'Makita'], ['جعبه ابزار', 'Parkside']],
   'tiles-ceramics': [['کاشی دیواری مات', 'Clay Berg'], ['کاشی کف طرح چوب', 'Clay Berg'], ['سرامیک پرکار', 'Quaxel'], ['کاشی نما', 'Quaxel'], ['کاشی بین‌کابینتی', 'Clay Berg'], ['گرانیت کف', 'Quaxel']],
 }
-let nextId = 13
+let nextId = 15 // ۱۳ و ۱۴ برای دو محصول نمونهٔ «کاشی و سرامیک» بالا استفاده شده‌اند
 Object.entries(extra).forEach(([category, list]) => {
   list.forEach(([name, brand], i) => {
     const price = (i + 2) * 450000 + (category.length % 5) * 130000

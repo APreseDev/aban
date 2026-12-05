@@ -28,8 +28,9 @@ export default defineConfig({
   ],
   server: {
     proxy: {
-      '/api': 'http://localhost:3000',
-      '/uploads': 'http://localhost:3000'
+      // مقصد پروکسی با BACKEND_ORIGIN قابل تغییر است (پیش‌فرض 3000)؛ برای شبیه‌سازی «سرور در دسترس نیست» هم به‌کار می‌آید
+      '/api': process.env.BACKEND_ORIGIN || 'http://localhost:3000',
+      '/uploads': process.env.BACKEND_ORIGIN || 'http://localhost:3000'
     }
   }
 })

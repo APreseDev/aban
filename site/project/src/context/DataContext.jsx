@@ -18,11 +18,12 @@ const mock = { categories: mockCategories, brands: mockBrands, products: mockPro
 // (سرور پاسخ را فشرده و کش می‌کند؛ تا حدود چند هزار کالا همین روش کافی است.)
 const PAGE = 500
 async function fetchAllProducts() {
+  // سقف ۱۰ ثانیه برای هر صفحه: درخت بارگذاری نباید پشت یک درخواست معلق بماند؛ پاسخ سرور فشرده و کش‌شده است
   const url = (page) => `/api/products?limit=${PAGE}&page=${page}&fields=lite`
-  const first = await api(url(1), { timeout: 20000 })
+  const first = await api(url(1), { timeout: 10000 })
   const pages = Math.min(Math.ceil(first.total / PAGE), 40)
   if (pages <= 1) return first.items
-  const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => api(url(i + 2), { timeout: 20000 })))
+  const rest = await Promise.all(Array.from({ length: pages - 1 }, (_, i) => api(url(i + 2), { timeout: 10000 })))
   return first.items.concat(...rest.map((r) => r.items))
 }
 const jitter = (ms) => Math.round(ms * (0.75 + Math.random() * 0.5)) // پراکندن تلاش‌های مجدد؛ با برگشتن سرور همهٔ مرورگرها هم‌زمان هجوم نمی‌آورند
@@ -51,7 +52,7 @@ export function DataProvider({ children }) {
         if (!off) setState({ status: 'api', ...d })
       } catch {
         if (off) return
-        if (attempt < 2) { timer = setTimeout(() => run(attempt + 1), jitter(1500 * (attempt + 1))); return }
+        if (attempt < 2) { timer = setTimeout(() => run(attempt + 1), jitter(800 * (attempt + 1))); return }
         setState((s) => (s.status === 'api' ? s : ALLOW_MOCK ? { status: 'mock', ...mock } : { status: 'error', ...empty }))
         timer = setTimeout(() => run(0), jitter(20_000)) // تا برگشتن سرور تقریباً هر ۲۰ ثانیه دوباره تلاش می‌شود
       }
