@@ -6,12 +6,16 @@ import { logError } from './errors.js'
 
 // منطق پرداخت مستقل از نوع ارائه‌دهنده (فیک یا واقعی). فقط از رابط ثابت providers/* استفاده می‌کند.
 //
-// چرخهٔ یک پرداخت:  pending → (verifying) → paid | failed
+// چرخهٔ یک پرداخت:  pending → (verifying) → paid | failed  (+ duplicate_paid | voided)
 //  ۱) startPayment: ردیف payments ساخته می‌شود، ارائه‌دهنده authority و آدرس پرداخت می‌دهد، کاربر به آنجا می‌رود.
+//     پیش از ساخت تلاش جدید، پرداخت‌های «در انتظار» قبلی همان سفارش باطل (voided) می‌شوند.
 //  ۲) کاربر به /pay/return/ برمی‌گردد و verifyPayment صدا زده می‌شود. این تابع ایدمپوتنت است: چند بار (یا هم‌زمان)
 //     صدا زدنش فقط یک بار از ارائه‌دهنده می‌پرسد و وضعیت سفارش را فقط یک بار عوض می‌کند.
+//  ۳) اگر سفارش قبلاً با تلاش دیگری پرداخت شده و تلاش دوم هم «موفق» برگردد، تلاش دوم duplicate_paid می‌شود (هشدار ثبت می‌شود).
 // مبلغ همیشه از سفارشِ ذخیره‌شده در دیتابیس می‌آید، نه از کلاینت.
 
+// سقف زمان استعلام از درگاه؛ تایم‌اوت مثل خطای ارتباطی: پرداخت «در انتظار» می‌ماند و دوباره قابل بررسی است.
+const VERIFY_TIMEOUT_MS = 20_000
 const parse = (s) => { try { return JSON.parse(s || '{}') } catch { return {} } }
 const safeRedirect = (u) => (typeof u === 'string' && /^(\/(?!\/)|https:\/\/)\S+$/.test(u) ? u : null)
 
@@ -22,7 +26,7 @@ const gateway = (providers, kind) => (kind === 'installment'
 async function summary(db, providers, payment) {
   const o = await db.prepare('SELECT id, code, total, status, payment_status FROM orders WHERE id = ?').get(payment.order_id)
   const gw = gateway(providers, payment.kind)
-  const status = payment.status === 'paid' ? 'paid' : payment.status === 'failed' ? 'failed' : 'pending'
+  const status = ['paid', 'failed', 'duplicate_paid', 'voided'].includes(payment.status) ? payment.status : 'pending'
   return {
     status, kind: payment.kind, test: gw.p.test, amount: payment.amount, months: payment.installment_months ?? undefined,
     refId: payment.ref_id || undefined, message: payment.message || undefined,
@@ -50,6 +54,8 @@ export async function startPayment({ db, config, providers }, order, { kind, mon
   }
 
   const callbackUrl = `${config.siteUrl}/pay/return/`
+  // تلاش‌های «در انتظار» قبلی همین سفارش باطل می‌شوند تا ردیف بی‌استفاده نماند و با authority جدید تداخل نکند
+  await db.prepare("UPDATE payments SET status = 'voided', message = 'منسوخ — تلاش پرداخت جدید آغاز شد.' WHERE order_id = ? AND status = 'pending'").run(order.id)
   const paymentId = (await db.prepare('INSERT INTO payments (order_id, kind, provider, amount, installment_months) VALUES (?, ?, ?, ?, ?)').run(order.id, kind, gw.p.name, order.total, m)).lastInsertRowid
   const payment = await db.prepare('SELECT * FROM payments WHERE id = ?').get(paymentId)
   const fail = async (msg, e) => {
@@ -70,7 +76,8 @@ export async function startPayment({ db, config, providers }, order, { kind, mon
 export async function verifyPayment({ db, config, providers }, authority, query = {}) {
   const row = await db.prepare('SELECT * FROM payments WHERE authority = ? ORDER BY id DESC LIMIT 1').get(authority)
   if (!row) throw new HttpError(404, 'تراکنش پیدا نشد.')
-  if (row.status === 'paid' || row.status === 'failed') return summary(db, providers, row)
+  // وضعیت‌های پایانی: دوباره از درگاه نمی‌پرسیم (ایدمپوتنت)
+  if (['paid', 'failed', 'duplicate_paid', 'voided'].includes(row.status)) return summary(db, providers, row)
   const gw = gateway(providers, row.kind)
   if (gw.p.name !== row.provider) throw new HttpError(409, 'ارائه‌دهندهٔ پرداخت بعد از شروع تراکنش تغییر کرده است؛ با پشتیبانی تماس بگیرید.')
 
@@ -78,17 +85,24 @@ export async function verifyPayment({ db, config, providers }, authority, query 
   const claimed = await db.prepare("UPDATE payments SET status = 'verifying', verifying_at = now() WHERE id = ? AND (status = 'pending' OR (status = 'verifying' AND verifying_at < now() - interval '1 minute')) RETURNING *").get(row.id)
   if (!claimed) {
     // درخواست دیگری در حال بررسی است (رفرش/دوبار کلیک): چند لحظه منتظر نتیجهٔ او می‌مانیم
-    let cur
+    let cur = null
     for (let i = 0; i < 15; i++) {
       cur = await db.prepare('SELECT * FROM payments WHERE id = ?').get(row.id)
-      if (cur.status !== 'verifying') break
+      if (!cur || cur.status !== 'verifying') break
       await new Promise((r) => setTimeout(r, 200))
     }
+    if (!cur) throw new HttpError(404, 'تراکنش پیدا نشد.')
     return summary(db, providers, cur)
   }
 
+  // استعلام با سقف زمان صریح؛ تایم‌اوت/خطا مثل هم: پرداخت «در انتظار» می‌ماند و دوباره قابل بررسی است
   let res
-  try { res = await gw.verify({ payment: claimed, query }) } catch (e) {
+  try {
+    res = await Promise.race([
+      gw.verify({ payment: claimed, query }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error(`timeout پس از ${VERIFY_TIMEOUT_MS} میلی‌ثانیه`)), VERIFY_TIMEOUT_MS)),
+    ])
+  } catch (e) {
     console.error(`[payment:${gw.p.name}] verify`, e)
     await db.prepare("UPDATE payments SET status = 'pending', verifying_at = NULL WHERE id = ? AND status = 'verifying'").run(row.id)
     throw new HttpError(502, 'بررسی پرداخت ممکن نشد؛ کمی بعد دوباره تلاش کنید.')
@@ -96,7 +110,8 @@ export async function verifyPayment({ db, config, providers }, authority, query 
   // امنیت: پارامترهای برگشتیِ درگاه در query کاربر (مثل Status=OK) هرگز مدرک پرداخت نیستند؛
   // نتیجه فقط از پاسخِ استعلامِ سمت سرور (gw.verify) گرفته می‌شود. اگر ارائه‌دهنده مبلغ را هم برگرداند،
   // با مبلغِ رکورد دیتابیس مقایسه می‌شود؛ ناهمخوان یعنی پرداخت ثبت نمی‌شود و خطا ثبت می‌گردد.
-  const ok = !!res?.ok
+  // پاسخ «قبلاً تأیید شده» (alreadyVerified) هم موفق است — ایدمپوتنت از سمت درگاه.
+  const ok = res?.ok === true || res?.alreadyVerified === true
   const gwAmount = res?.amount != null && Number.isFinite(Number(res.amount)) ? Number(res.amount) : null
   const amountMismatch = ok && gwAmount != null && Math.round(gwAmount) !== Math.round(Number(claimed.amount))
   if (amountMismatch) {
@@ -110,8 +125,14 @@ export async function verifyPayment({ db, config, providers }, authority, query 
   let newlyPaid = false
   await tx(db, async () => {
     if (verified) {
-      await db.prepare("UPDATE payments SET status = 'paid', ref_id = ?, message = '', provider_data = ?, paid_at = now(), verifying_at = NULL WHERE id = ?").run(res.refId ? String(res.refId) : null, data, row.id)
+      // رقابت بین تلاش‌های مختلفِ یک سفارش: UPDATE اتمیکِ سفارش تعیین می‌کند چه کسی «پرداختِ مؤثر» است
       newlyPaid = (await db.prepare("UPDATE orders SET payment_status = 'paid', payment_ref = ?, paid_at = now() WHERE id = ? AND payment_status <> 'paid'").run(res.refId ? String(res.refId) : null, row.order_id)).changes > 0
+      if (newlyPaid) {
+        await db.prepare("UPDATE payments SET status = 'paid', ref_id = ?, message = '', provider_data = ?, paid_at = now(), verifying_at = NULL WHERE id = ?").run(res.refId ? String(res.refId) : null, data, row.id)
+      } else {
+        // سفارش قبلاً با تلاش دیگری پرداخت شده: این تلاش duplicate_paid است (پول دو بار گرفته شده — باید بازگردانی شود)
+        await db.prepare("UPDATE payments SET status = 'duplicate_paid', ref_id = ?, message = 'سفارش قبلاً پرداخت شده بود؛ بررسی بازگردانی مبلغ لازم است.', provider_data = ?, verifying_at = NULL WHERE id = ?").run(res.refId ? String(res.refId) : null, data, row.id)
+      }
     } else {
       await db.prepare("UPDATE payments SET status = 'failed', message = ?, provider_data = ?, verifying_at = NULL WHERE id = ?").run(String(amountMismatch ? 'مغایرت مبلغ تراکنش با سفارش؛ پرداخت ثبت نشد.' : res?.message || 'پرداخت ناموفق بود.').slice(0, 300), data, row.id)
       // سفارشی که قبلاً با تلاش دیگری پرداخت شده، «ناموفق» نمی‌شود
@@ -119,5 +140,11 @@ export async function verifyPayment({ db, config, providers }, authority, query 
     }
   })
   if (newlyPaid) fire(notifyOrderPaid({ db, config, providers }, await db.prepare('SELECT * FROM orders WHERE id = ?').get(row.order_id)))
+  if (verified && !newlyPaid) {
+    await logError(db, {
+      scope: 'payment', message: `پرداخت تکراری برای سفارش #${row.order_id} (duplicate_paid) — بازگردانی مبلغ بررسی شود`, method: 'POST', path: '/api/payments/verify',
+      userId: null, detail: { paymentId: claimed.id, provider: gw.p.name, refId: res?.refId ? String(res.refId) : null },
+    })
+  }
   return summary(db, providers, await db.prepare('SELECT * FROM payments WHERE id = ?').get(row.id))
 }

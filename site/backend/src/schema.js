@@ -909,6 +909,14 @@ CREATE TABLE tax_invoices (
 CREATE INDEX idx_tax_invoices_status ON tax_invoices(status, id DESC);
 `,
   },
+  {
+    id: '023_payment_duplicate_void',
+    sql: `
+ALTER TABLE payments DROP CONSTRAINT payments_status_check;
+ALTER TABLE payments ADD CONSTRAINT payments_status_check
+  CHECK (status IN ('pending','verifying','paid','failed','duplicate_paid','voided'));
+`,
+  },
 ]
 
 // جدول‌هایی که ستون id ندارند (برای افزودن خودکار RETURNING id)
