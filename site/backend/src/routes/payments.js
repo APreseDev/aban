@@ -42,9 +42,13 @@ export function registerPayments(r, { db, config, providers, needAdmin }) {
 
   /* ---------- مدیر ---------- */
   // تلاش‌های پرداخت یک سفارش
+  // امنیت: شناسهٔ تراکنش (authority) فقط برای مالی/مدیر کل دیده می‌شود؛ بقیهٔ نقش‌ها نسخهٔ ماسک‌شده می‌گیرند.
+  const maskAuthority = (a) => (a ? `${String(a).slice(0, 4)}***${String(a).slice(-4)}` : a)
   r.get('/api/admin/orders/:id/payments', needAdmin, async (ctx) => {
     const id = v.int(ctx.params.id, 'id', { min: 1 })
-    return db.prepare('SELECT id, kind, provider, authority, amount, installment_months AS "installmentMonths", status, ref_id AS "refId", message, created_at AS "createdAt", paid_at AS "paidAt" FROM payments WHERE order_id = ? ORDER BY id DESC').all(id)
+    const rows = await db.prepare('SELECT id, kind, provider, authority, amount, installment_months AS "installmentMonths", status, ref_id AS "refId", message, created_at AS "createdAt", paid_at AS "paidAt" FROM payments WHERE order_id = ? ORDER BY id DESC').all(id)
+    if (ctx.user.staff_role !== 'super_admin' && ctx.user.staff_role !== 'finance') for (const row of rows) row.authority = maskAuthority(row.authority)
+    return rows
   })
   // ثبت دستی وضعیت پرداخت (مثلاً مشتری کارت‌به‌کارت یا نقدی پرداخت کرد)
   r.patch('/api/admin/orders/:id/payment', needAdmin, async (ctx) => {
