@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Container, PageTitle, Button } from '../components/ui/index.jsx'
 import TestBadge from '../components/shop/TestBadge.jsx'
-import { useSearchParams } from '../router.jsx'
+import { useSearchParams, withBase } from '../router.jsx'
 import { api } from '../api/client.js'
 import { formatPrice, toFa } from '../utils/format.js'
 
@@ -19,7 +19,7 @@ export default function PayFake({ kind }) {
   }, [authority, kind])
   const decide = async (result) => {
     setBusy(true); setErr('')
-    try { const r = await api(`/api/fake/${kind}/${encodeURIComponent(authority)}/decide`, { method: 'POST', body: { result } }); window.location.assign(r.returnUrl) }
+    try { const r = await api(`/api/fake/${kind}/${encodeURIComponent(authority)}/decide`, { method: 'POST', body: { result } }); window.location.assign(withBase(r.returnUrl)) }
     catch (e) { setErr(e.message); setBusy(false) }
   }
   return (

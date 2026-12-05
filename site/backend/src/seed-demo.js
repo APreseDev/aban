@@ -44,8 +44,12 @@ export async function seedDemo(db) {
       const u = users[i % users.length]
       const lines = [products[(i * 5) % products.length], products[(i * 5 + 7) % products.length]].slice(0, 1 + (i % 2)).map((p, k) => ({ p, qty: 1 + ((i + k) % 3) }))
       const total = lines.reduce((s, l) => s + l.p.price * l.qty, 0)
-      const id = Number((await insO.run(i % 4 === 3 ? null : u.id, names[i % names.length], `0935000000${i % names.length}`, cities[i % cities.length], `${cities[i % cities.length]}، خیابان نمونه، پلاک ${10 + i}`, i % 3 === 0 ? 'لطفاً قبل از ارسال تماس بگیرید.' : '', st, total, days(12 - i))).lastInsertRowid)
+      const createdAt = days(12 - i)
+      const id = Number((await insO.run(i % 4 === 3 ? null : u.id, names[i % names.length], `0935000000${i % names.length}`, cities[i % cities.length], `${cities[i % cities.length]}، خیابان نمونه، پلاک ${10 + i}`, i % 3 === 0 ? 'لطفاً قبل از ارسال تماس بگیرید.' : '', st, total, createdAt)).lastInsertRowid)
       await db.prepare('UPDATE orders SET code = ? WHERE id = ?').run(`AB${100000 + id}`, id)
+      // زمان‌های وضعیت همساز با وضعیت اولیهٔ دادهٔ نمایشی (مشخص بودن تاریخ، نه ساختن رخداد ساختگی): ارسال = ثبت + ۱ روز، تحویل = ثبت + ۲ روز
+      if (st === 'shipped' || st === 'delivered') await db.prepare('UPDATE orders SET shipped_at = ? WHERE id = ? AND shipped_at IS NULL').run(days(12 - i - 1), id)
+      if (st === 'delivered') await db.prepare('UPDATE orders SET delivered_at = ? WHERE id = ? AND delivered_at IS NULL').run(days(12 - i - 2), id)
       for (const l of lines) await insI.run(id, l.p.id, l.p.name, l.p.price, l.qty)
     }
 

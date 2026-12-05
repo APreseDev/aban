@@ -2,7 +2,21 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 
 const Ctx = createContext(null)
 const norm = (p) => (p.endsWith('/') ? p : p + '/')
-const read = () => ({ path: norm(window.location.pathname), search: window.location.search })
+// پشتیبانی از استقرار زیرپوشه‌ای (کارت پایهٔ Vite): مسیرهای داخلی همیشه «منطقی»اند (/shop/) و
+// فقط هنگام نوشتن در history/لینک/asset با BASE_URL پیشوند می‌گیرند؛ با base ریشه هم بدون تغییر کار می‌کند.
+const BASE = import.meta.env.BASE_URL || '/'
+const hasBase = (p) => BASE !== '/' && (p === BASE || p.startsWith(BASE))
+
+/** مسیر داخلی → مسیر واقعی با پایه؛ idempotent است و URL بیرونی را دست نمی‌زند */
+export const withBase = (to) => {
+  if (typeof to !== 'string' || !to.startsWith('/') || to.startsWith('//')) return to
+  if (hasBase(to)) return to
+  return BASE === '/' ? to : BASE.replace(/\/$/, '') + to
+}
+/** مسیر واقعی → مسیر منطقی بدون پایه (برای تطبیق مسیرها) */
+export const stripBase = (p) => (hasBase(p) ? p.slice(BASE.length - 1) : p)
+
+const read = () => ({ path: norm(stripBase(window.location.pathname)), search: window.location.search })
 
 export function Router({ children }) {
   const [loc, setLoc] = useState(read)
@@ -12,11 +26,11 @@ export function Router({ children }) {
     return () => window.removeEventListener('popstate', f)
   }, [])
   const navigate = useCallback((to, { replace = false } = {}) => {
-    window.history[replace ? 'replaceState' : 'pushState'](null, '', to)
+    window.history[replace ? 'replaceState' : 'pushState'](null, '', withBase(to))
     setLoc(read())
     if (!replace) window.scrollTo(0, 0)
   }, [])
-  const value = useMemo(() => ({ ...loc, navigate }), [loc, navigate])
+  const value = useMemo(() => ({ ...loc, navigate, base: BASE }), [loc, navigate])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 
@@ -39,7 +53,7 @@ export function Link({ to, children, onClick, ...rest }) {
   const { navigate } = useRouter()
   return (
     <a
-      href={to}
+      href={withBase(to)}
       {...rest}
       onClick={(e) => {
         onClick?.(e)

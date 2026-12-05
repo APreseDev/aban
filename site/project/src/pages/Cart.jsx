@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Container, PageTitle, Button } from '../components/ui/index.jsx'
-import { Link } from '../router.jsx'
+import { Link, withBase } from '../router.jsx'
 import { useCart } from '../context/CartContext.jsx'
 import { useData } from '../context/DataContext.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
@@ -92,7 +92,7 @@ function Checkout({ items, opts, payable, onDone }) {
       if (payment !== 'cash') {
         try {
           const r = await api('/api/payments/start', { method: 'POST', token: token || undefined, timeout: 20000, body: { code: order.code, phone: digits(f.phone).replace(/[\s-]/g, ''), method: payment, months: payment === 'installment' ? months : undefined } })
-          onDone(order, f, { redirecting: true }); window.location.assign(r.redirectUrl); return
+          onDone(order, f, { redirecting: true }); window.location.assign(withBase(r.redirectUrl)); return
         } catch (x) { onDone(order, f, { payError: x.message }); return }
       }
       onDone(order, f)
@@ -178,7 +178,7 @@ function Proforma({ items, shipMethod, coupon }) {
     setBusy(true)
     try {
       const r = await api('/api/proformas', { method: 'POST', body: { customer: f, shipMethod, coupon: coupon?.code || undefined, items: items.map((i) => ({ productId: i.productId, variantId: i.variantId, qty: i.qty })) } })
-      window.open(`/proforma/?code=${r.number}&phone=${digits(f.phone).replace(/[\s-]/g, '')}`, '_blank', 'noopener')
+      window.open(withBase(`/proforma/?code=${r.number}&phone=${digits(f.phone).replace(/[\s-]/g, '')}`), '_blank', 'noopener')
     } catch (x) { setMsg(x.details ? Object.values(x.details)[0] : x.message) } finally { setBusy(false) }
   }
   if (!open) return <Button variant="outline" size="sm" onClick={() => setOpen(true)}>دریافت پیش‌فاکتور</Button>
@@ -198,7 +198,7 @@ function Proforma({ items, shipMethod, coupon }) {
 
 export default function Cart() {
   const { items: rawItems, dispatch } = useCart()
-  const { partner } = useAuth()
+  const { partner, token } = useAuth()
   const pct = partner?.discountPercent || 0
   // قیمت ویژهٔ همکار (همان فرمول سرور)؛ فقط نمایش است و سفارش را سرور قیمت‌گذاری می‌کند
   const items = pct ? rawItems.map((i) => ({ ...i, price: partnerPrice(i.price, pct) })) : rawItems

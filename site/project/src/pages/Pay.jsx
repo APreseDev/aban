@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Container, PageTitle, Button } from '../components/ui/index.jsx'
 import TestBadge from '../components/shop/TestBadge.jsx'
 import InstallmentTable from '../components/shop/InstallmentTable.jsx'
-import { useSearchParams } from '../router.jsx'
+import { useSearchParams, withBase } from '../router.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useData } from '../context/DataContext.jsx'
 import { api } from '../api/client.js'
@@ -35,7 +35,7 @@ export default function Pay() {
     setBusy(true); setErr('')
     try {
       const r = await api('/api/payments/start', { method: 'POST', token: token || undefined, timeout: 20000, body: { code, phone, method, months: method === 'installment' ? months : undefined } })
-      window.location.assign(r.redirectUrl)
+      window.location.assign(withBase(r.redirectUrl))
     } catch (e) { setErr(e.details?.months || e.message); setBusy(false) }
   }
   const payable = order && order.status !== 'cancelled' && order.paymentStatus !== 'paid'

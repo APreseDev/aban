@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react'
-import { useRouter, matchRoute } from './router.jsx'
+import { useRouter, matchRoute, withBase } from './router.jsx'
 import Header from './components/layout/Header.jsx'
 import Footer from './components/layout/Footer.jsx'
 import FloatingSupport from './components/layout/FloatingSupport.jsx'
@@ -46,7 +46,7 @@ function Category({ parent, child }) {
   const cat = sub || c
   const seo = cat && !(child && !sub) ? {
     title: `${cat.name} | ${site.name}`, description: `خرید آنلاین ${cat.name} با قیمت روز از ${site.name}؛ مشاهده مشخصات، موجودی و ثبت سفارش`, siteName: site.name, image: cat.image || undefined,
-    jsonLd: { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: 'فروشگاه', item: `${window.location.origin}/shop/` }, ...(sub ? [{ '@type': 'ListItem', position: 2, name: c.name, item: window.location.origin + categoryPath(c.slug) }] : []), { '@type': 'ListItem', position: sub ? 3 : 2, name: cat.name }] },
+    jsonLd: { '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: 'فروشگاه', item: `${window.location.origin}${withBase('/shop/')}` }, ...(sub ? [{ '@type': 'ListItem', position: 2, name: c.name, item: window.location.origin + withBase(categoryPath(c.slug)) }] : []), { '@type': 'ListItem', position: sub ? 3 : 2, name: cat.name }] },
   } : { title: `صفحه یافت نشد | ${site.name}`, description: '', noindex: true, siteName: site.name }
   useSeo(seo)
   if (!c || (child && !sub)) return <NotFound />
@@ -112,10 +112,11 @@ function ErrorScreen() {
 // بدون مقدار، هیچ درخواست بیرونی نمی‌رود. کد تأیید Search Console هم فقط با الگوی امن تزریق می‌شود.
 function Analytics() {
   const { site } = useData()
+  const { path } = useRouter()
   const gid = typeof site.gaMeasurementId === 'string' ? site.gaMeasurementId.trim() : ''
   const gsc = typeof site.gscVerification === 'string' ? site.gscVerification.trim() : ''
   useEffect(() => {
-    if (window.location.pathname.startsWith('/admin')) return
+    if (path.startsWith('/admin')) return
     if (/^[A-Za-z0-9_-]{10,80}$/.test(gsc) && !document.head.querySelector('meta[name="google-site-verification"]')) {
       const m = document.createElement('meta')
       m.name = 'google-site-verification'
@@ -133,7 +134,7 @@ function Analytics() {
       c.text = `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments)}gtag('js',new Date());gtag('config','${gid}')`
       document.head.append(c)
     }
-  }, [gid, gsc])
+  }, [gid, gsc, path])
   return null
 }
 
@@ -142,7 +143,7 @@ function Site() {
   const { loading, error, site } = useData()
   useEffect(() => {
     // کارت ۶.۶ — ثبت سرویس‌ورکر (اعلان وب + رفتار آفلاین محدود)؛ در محیط‌های بدون SW خطا نادیده گرفته می‌شود
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {})
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register(withBase('/sw.js')).catch(() => {})
   }, [])
   let el = <NotFound />, title = null, managed = false, matched = false
   for (const [pattern, render, t, own] of routes) {
@@ -152,7 +153,7 @@ function Site() {
   useEffect(() => {
     if (managed || !matched) return // محصول/دسته/۴۰۴ خودشان سئو را تنظیم می‌کنند
     const d = { '/': site.tagline, '/about-us/': `آشنایی با ${site.name}، سابقه و حوزه فعالیت`, '/faq/': `پاسخ پرسش‌های متداول درباره خرید، ارسال و ضمانت در ${site.name}`, '/rules/': `قوانین و مقررات خرید از ${site.name}`, '/privacy/': `حریم خصوصی و نحوهٔ نگهداری اطلاعات مشتریان ${site.name}`, '/brand/': `برندهای عرضه‌شده در ${site.name}`, '/contact/': `اطلاعات تماس و نشانی ${site.name}`, '/track-order/': `پیگیری سفارش در ${site.name}` }[path] || `${site.name}؛ ${site.tagline}`
-    const origin = window.location.origin
+    const origin = window.location.origin + withBase('/').replace(/\/$/, '')
     const org = path === '/' ? [{
       '@context': 'https://schema.org', '@type': 'Store', name: site.name, description: site.tagline, url: origin + '/',
       ...(site.logo ? { logo: site.logo } : {}), ...(site.address ? { address: { '@type': 'PostalAddress', streetAddress: site.address, addressCountry: 'IR' } } : {}),

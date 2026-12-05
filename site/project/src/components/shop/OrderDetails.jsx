@@ -1,4 +1,5 @@
 import { formatPrice, toFa, faDateTime } from '../../utils/format.js'
+import { withBase } from '../../router.jsx'
 
 export const statusFa = { pending: 'در انتظار تأیید', confirmed: 'تأیید شده', shipped: 'ارسال شده', delivered: 'تحویل داده شده', cancelled: 'لغو شده' }
 export const payFa = { cash: 'نقدی (هماهنگی تلفنی)', online: 'پرداخت آنلاین', installment: 'اقساطی (دانا)' }
@@ -15,7 +16,7 @@ export function Timeline({ o }) {
       {steps.map(([k, label, at], i) => (
         <li key={k} className="flex flex-wrap items-center justify-between gap-2">
           <span className={i <= cur ? 'font-medium text-ink' : 'text-subtle'} aria-current={i === cur ? 'step' : undefined}>{i <= cur ? '✓ ' : '○ '}{label}</span>
-          {i <= cur && at ? <span dir="ltr" className="text-subtle">{faDateTime(at)}</span> : null}
+          {i <= cur && at ? <span dir="ltr" className="text-subtle">{faDateTime(at)}</span> : i <= cur ? <span className="text-subtle">—</span> : null}
         </li>
       ))}
     </ol>
@@ -71,9 +72,9 @@ export default function OrderDetails({ o, siteName }) {
         <div className="flex justify-between gap-3 border-t border-silver/60 pt-2 text-[14px] font-semibold"><dt>مبلغ نهایی</dt><dd>{formatPrice(o.total)}</dd></div>
       </dl>
       <div className="flex gap-4 text-[12px] print:hidden">
-        {o.status !== 'cancelled' && o.phone && o.code && <a href={`/invoice/?code=${o.code}&phone=${o.phone}`} className="text-primary hover:underline">فاکتور قابل چاپ</a>}
-        {o.status === 'delivered' && o.code && <a href={`/returns/?code=${o.code}&phone=${o.phone || ''}`} className="text-primary hover:underline">درخواست مرجوعی</a>}
-        {o.status !== 'cancelled' && o.paymentStatus !== 'paid' && o.code && <a href={`/pay/?code=${o.code}`} className="text-primary hover:underline">پرداخت سفارش</a>}
+        {o.status !== 'cancelled' && o.phone && o.code && <a href={withBase(`/invoice/?code=${o.code}&phone=${o.phone}`)} className="text-primary hover:underline">فاکتور قابل چاپ</a>}
+        {o.status === 'delivered' && o.code && <a href={withBase(`/returns/?code=${o.code}&phone=${o.phone || ''}`)} className="text-primary hover:underline">درخواست مرجوعی</a>}
+        {o.status !== 'cancelled' && o.paymentStatus !== 'paid' && o.code && <a href={withBase(`/pay/?code=${o.code}`)} className="text-primary hover:underline">پرداخت سفارش</a>}
       </div>
     </div>
   )

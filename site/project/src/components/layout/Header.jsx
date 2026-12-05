@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useRouter } from '../../router.jsx'
+import { Link, useRouter, withBase } from '../../router.jsx'
 import { Container } from '../ui/index.jsx'
 import { categoryPath } from '../../data/categories.js'
 import { useData } from '../../context/DataContext.jsx'
@@ -17,7 +17,7 @@ export function Logo({ light }) {
   return (
     <Link to="/" aria-label={`${site.name} - صفحه اصلی`} className={`text-[26px] font-bold tracking-tight ${light ? 'text-white' : 'text-primary'}`}>
       {site.logo ? <img src={assetUrl(site.logo)} alt={site.name} className="h-10 w-auto max-w-[160px] object-contain" /> : (
-        <span className="inline-flex items-center gap-2"><img src="/logo.png" alt="" aria-hidden className={`h-9 w-auto ${light ? 'invert' : ''}`} />{site.name}</span>
+        <span className="inline-flex items-center gap-2"><img src={withBase('/logo.png')} alt="" aria-hidden className={`h-9 w-auto ${light ? 'invert' : ''}`} />{site.name}</span>
       )}
     </Link>
   )

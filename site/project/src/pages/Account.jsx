@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Container, PageTitle, Button } from '../components/ui/index.jsx'
-import { Link, useRouter } from '../router.jsx'
+import { Link, useRouter, withBase } from '../router.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { api } from '../api/client.js'
 import { formatPrice, toFa, faDateTime } from '../utils/format.js'
@@ -222,7 +222,7 @@ function Points() {
   useEffect(() => { api('/api/points/mine', { token }).then(setData).catch((x) => setErr(x.message)) }, [token])
   // کارت ۶.۲ — کد معرف و لینک دعوت
   useEffect(() => { api('/api/auth/me', { token }).then((u) => setRefCode(u.referralCode || '')).catch(() => {}) }, [token])
-  const invite = refCode ? `${window.location.origin}/register/?ref=${refCode}` : ''
+  const invite = refCode ? `${window.location.origin}${withBase(`/register/?ref=${refCode}`)}` : ''
   const copy = async () => { try { await navigator.clipboard.writeText(invite); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* بی‌خیال */ } }
   const faDate = (s) => (s ? new Date(s).toLocaleDateString('fa-IR') : '—')
   return (
@@ -305,7 +305,7 @@ function PushOptIn() {
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) return setState('unsupported')
     Promise.all([api('/api/push/key'), navigator.serviceWorker.getRegistration()]).then(async ([k]) => {
       if (!k.publicKey) return setState('unsupported')
-      const reg = await navigator.serviceWorker.register('/sw.js')
+      const reg = await navigator.serviceWorker.register(withBase('/sw.js'))
       const sub = await reg.pushManager.getSubscription()
       setState(sub ? 'on' : 'available')
     }).catch(() => setState('unsupported'))
@@ -314,7 +314,7 @@ function PushOptIn() {
     setBusy(true)
     try {
       const k = await api('/api/push/key')
-      const reg = await navigator.serviceWorker.register('/sw.js')
+      const reg = await navigator.serviceWorker.register(withBase('/sw.js'))
       const perm = await Notification.requestPermission()
       if (perm !== 'granted') { setState('denied'); return }
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToU8(k.publicKey) })
