@@ -916,6 +916,25 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     return db.prepare(`SELECT id, created_at AS "createdAt", user_id AS "userId", actor, method, path, entity, entity_id AS "entityId", summary
       FROM audit_log ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`).all(...args, limit)
   })
+  // پایش خطا (کارت ۷.۴): خطاهای ثبت‌شده (بدون PII — خودِ بدنهٔ درخواست هرگز ذخیره نشده). «بستن» فقط علامت resolved می‌زند.
+  r.get(A('/errors'), needAdmin, async (ctx) => {
+    const { query } = ctx
+    const limit = Math.min(Math.max(parseInt(query.limit, 10) || 100, 1), 300)
+    const where = [], args = []
+    if (query.resolved === '1') where.push('resolved = 1')
+    else if (query.resolved !== 'all') where.push('resolved = 0')
+    if (query.scope) { where.push('scope = ?'); args.push(v.str(query.scope, 'scope', { max: 60 })) }
+    return db.prepare(`SELECT id, level, scope, message, method, path, ip, user_id AS "userId", resolved,
+        created_at AS "createdAt"
+      FROM error_log ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`).all(...args, limit)
+  })
+  r.post(A('/errors/:id/resolve'), needAdmin, async (ctx) => {
+    const id = v.int(ctx.params.id, 'id', { min: 1, label: 'شناسهٔ خطا' })
+    const row = await db.prepare('UPDATE error_log SET resolved = 1 WHERE id = ? RETURNING id').get(id)
+    if (!row) throw new HttpError(404, 'خطا پیدا نشد.')
+    ctx.audit = { entity: 'error', entityId: id, summary: `بستن خطای ثبت‌شده #${id}` }
+    return { ok: true }
+  })
   const stockCount = async () => {
     const th = (await getSettings(db)).lowStockThreshold
     if (!(th > 0)) return 0

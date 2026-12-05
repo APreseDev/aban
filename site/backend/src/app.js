@@ -20,6 +20,7 @@ import { registerTickets } from './routes/tickets.js'
 import { registerB2b } from './routes/b2b.js'
 import { routePermission, can, FORBIDDEN } from './permissions.js'
 import { logAudit } from './audit.js'
+import { logError } from './errors.js'
 
 const gzip = promisify(zlib.gzip)
 
@@ -156,6 +157,8 @@ export function createApp({ db, config, providers }) {
     } catch (e) {
       if (res.headersSent) { res.destroy(); return }
       if (e instanceof HttpError) return send(e.status, { error: e.message, details: e.details })
+      // کارت ۷.۴ — خطای غیرمنتظره (500) در error_log ثبت می‌شود؛ فقط متد/مسیر/IP/کاربر، بدون بدنهٔ درخواست
+      await logError(db, { scope: 'http', message: e?.message || String(e), method: req.method, path: url.pathname, ip: clientIp(req), userId: ctx.user?.id ?? null, detail: { name: e?.name, stack: String(e?.stack || '').split('\n').slice(0, 4).join('\n') } })
       console.error('[error]', req.method, req.url, e)
       return send(500, { error: 'خطای داخلی سرور.' })
     }

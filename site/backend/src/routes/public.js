@@ -40,7 +40,16 @@ export function registerPublic(r, { db, config, needUser, providers }) {
     return orders.map((o) => serializeOrder(o, items.filter((i) => i.order_id === o.id)))
   }
 
-  r.get('/api/health', async () => { await db.prepare('SELECT 1 AS ok').get(); return { ok: true } })
+  // کارت ۷.۴ — سلامت سرویس: اتصال DB با زمان‌سنجی + جمع‌بندی صف و خطاهای باز (بدون هیچ دادهٔ خصوصی)
+  r.get('/api/health', async () => {
+    const t0 = Date.now()
+    await db.prepare('SELECT 1 AS ok').get()
+    const dbMs = Date.now() - t0
+    const jobs = (await db.query("SELECT status, count(*) AS n FROM jobs GROUP BY status")).rows
+    const j = Object.fromEntries(jobs.map((r) => [r.status, Number(r.n)]))
+    const open = Number((await db.prepare('SELECT count(*) AS n FROM error_log WHERE resolved = 0').get()).n)
+    return { ok: true, time: new Date().toISOString(), db: { ms: dbMs }, jobs: { pending: j.pending || 0, processing: j.processing || 0, failed: j.failed || 0 }, errorsOpen: open }
+  })
 
   // نقشه سایت و robots (اگر Nginx این مسیرها را به بک‌اند بدهد؛ یا با scripts/sitemap.mjs فایل بسازید)
   r.get('/sitemap.xml', async (ctx) => {

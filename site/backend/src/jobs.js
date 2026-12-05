@@ -9,6 +9,7 @@
 // Redis بعداً اگر لازم شد پشت همین ماژول عوض می‌شود؛ API (enqueue/runDue) ثابت می‌ماند.
 import { logSend } from './marketing.js'
 import { getSettings } from './settings.js'
+import { logError } from './errors.js'
 
 const BACKOFF_BASE_MS = 5_000
 const BACKOFF_CAP_MS = 10 * 60_000
@@ -55,6 +56,8 @@ export async function runDue(db, handlers, deps, { max = 50, workerId = 'manual'
         ? `UPDATE jobs SET status = 'failed', last_error = ?, updated_at = now() WHERE id = ?`
         : `UPDATE jobs SET status = 'pending', last_error = ?, run_at = now() + make_interval(secs => ?), updated_at = now() WHERE id = ?`)
         .run(String(e?.message || e).slice(0, 500), ...(dead ? [job.id] : [delay / 1000, job.id]))
+      // کارت ۷.۴ — مرگ یک کار (سقف تلاش) خطای قابل پیگیری است؛ در error_log هم می‌رود تا از پنل دیده شود
+      if (dead) await logError(db, { scope: 'jobs', message: `کار «${job.kind}» پس از ${job.max_attempts} تلاش ناموفق ماند`, detail: { kind: job.kind, attempts: job.attempts, error: e?.message || String(e) } })
       failed++
     }
   }

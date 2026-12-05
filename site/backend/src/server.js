@@ -10,6 +10,7 @@ import { loadProviders } from './providers/index.js'
 import { startRateScheduler } from './rate.js'
 import { startInstagramScheduler } from './instagram.js'
 import { syncWarehouseLedger } from './warehouses.js'
+import { logError } from './errors.js'
 
 try { process.loadEnvFile?.('.env') } catch { /* فایل .env اختیاری است */ }
 const config = loadConfig()
@@ -46,4 +47,9 @@ const stop = () => {
 process.on('SIGINT', stop)
 process.on('SIGTERM', stop)
 // خطای ناخواستهٔ یک درخواست نباید کل فروشگاه را از کار بیندازد؛ ثبت می‌شود و سرور ادامه می‌دهد.
-process.on('unhandledRejection', (e) => console.error('[unhandledRejection]', e))
+// خطای ناخواستهٔ یک درخواست نباید کل فروشگاه را بیندازد؛ ثبت می‌شود و سرور ادامه می‌دهد.
+process.on('unhandledRejection', (e) => {
+  console.error('[unhandledRejection]', e)
+  // کارت ۷.۴ — خطای خارج از چرخهٔ درخواست هم قابل پیگیری باشد (بهترین تلاش؛ اگر DB مشکل دارد فقط کنسول)
+  logError(db, { scope: 'process', message: `unhandledRejection: ${e?.message || e}`, detail: { name: e?.name, stack: String(e?.stack || '').split('\n').slice(0, 4).join('\n') } }).catch(() => {})
+})

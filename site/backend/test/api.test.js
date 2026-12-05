@@ -2048,14 +2048,14 @@ async function makeStaff(db, config) {
   return out
 }
 
-test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۱۰۲×۶)', async (t) => {
+test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۱۰۴×۶)', async (t) => {
   const { call, close, db, config, routes } = await boot(); t.after(close)
   const staff = await makeStaff(db, config)
 
   // ۱) پوشش ثبت: هر مسیرِ ثبت‌شدهٔ /api/admin دقیقاً یک مجوزِ صریح دارد (مسیرِ بدون مجوز = خطا در همین تست)
   const registered = routes.filter((r) => r.path.startsWith('/api/admin')).map((r) => `${r.method} ${r.path}`).sort()
   const mapped = Object.keys(ROUTE_PERMISSIONS).sort()
-  assert.equal(registered.length, 102, `تعداد مسیرهای /api/admin باید ۱۰۲ باشد؛ الان ${registered.length} است`)
+  assert.equal(registered.length, 104, `تعداد مسیرهای /api/admin باید ۱۰۴ باشد؛ الان ${registered.length} است`)
   assert.deepEqual(mapped, registered, 'ROUTE_PERMISSIONS باید یک‌به‌یک با مسیرهای ثبت‌شده برابر باشد (نه کم، نه زیاد)')
   for (const [k, perm] of Object.entries(ROUTE_PERMISSIONS)) assert.ok(PERMISSIONS[perm], `مجوز ناشناخته برای ${k}: ${perm}`)
 
@@ -3134,4 +3134,55 @@ test('G20: صف کارها (۷.۳) — ارسال تبلیغاتی از صف، r
   const mixed = { 'test.fail': async () => { throw new Error('x') }, 'test.ok': async () => { processed.n++ } }
   await jobsMod.runDue(db, mixed, deps)
   assert.equal(processed.n, 1, 'کار سالم بعد از کار خراب پردازش شد')
+})
+
+/* ==================== کارت ۷.۴ — پایش خطا و سلامت ==================== */
+
+test('G21: پایش خطا (۷.۴) — مرگ کار در error_log، scrub دادهٔ حساس، سلامت سرویس، فهرست/بستن خطا در پنل', async (t) => {
+  const { call, close, db, config, providers } = await boot(); t.after(close)
+  const { scrub, logError } = await import('../src/errors.js')
+  const jobsMod = await import('../src/jobs.js')
+  const deps = { db, config, providers }
+  const admin = await adminLogin(call)
+
+  // ۱) scrub: کلیدهای حساس حذف و رشته‌ها کوتاه می‌شوند
+  const dirty = { password: 'xyz', token: 'abc', apiKey: 'k', name: 'علی', phone: '09123456789', nested: { secret: 's', note: 'x'.repeat(2000) } }
+  const clean = scrub(dirty)
+  assert.equal(clean.password, undefined); assert.equal(clean.token, undefined); assert.equal(clean.apiKey, undefined)
+  assert.equal(clean.name, 'علی'); assert.equal(clean.phone, '09123456789', 'فیلدهای عادی می‌مانند')
+  assert.ok(String(clean.nested.note).length <= 500, 'رشته‌های بلند کوتاه می‌شوند')
+
+  // ۲) مرگ یک کار صف (سقف تلاش) در error_log ثبت می‌شود
+  await jobsMod.enqueue(db, 'boom', { note: 'حساس نباید ذخیره شود', password: 'p' }, { maxAttempts: 1 })
+  await jobsMod.runDue(db, { boom: async () => { throw new Error('شکست آزمایشی') } }, deps)
+  const row = (await db.query("SELECT scope, message, detail FROM error_log WHERE scope = 'jobs' ORDER BY id DESC LIMIT 1")).rows[0]
+  assert.ok(row, 'ردیف خطا ثبت شد')
+  assert.ok(row.message.includes('boom'))
+  const dump = JSON.stringify(row.detail)
+  assert.ok(!dump.includes('حساس نباید ذخیره شود') && !dump.includes('"p"'), 'payload حساسِ کار ذخیره نمی‌شود')
+
+  // ۳) ثبت مستقیم با IP/کاربر — پیام کوتاه و بدون کلید حساس
+  await logError(db, { scope: 'http', message: 'خطای دستی', method: 'POST', path: '/api/x?token=abc', ip: '10.0.0.1', userId: 5, detail: { password: 'nope', ok: 1 } })
+  const row2 = (await db.query("SELECT path, detail FROM error_log WHERE scope = 'http' ORDER BY id DESC LIMIT 1")).rows[0]
+  assert.equal(row2.path, '/api/x', 'query از مسیر حذف می‌شود')
+  assert.ok(!JSON.stringify(row2.detail).includes('nope'))
+
+  // ۴) سلامت سرویس: DB زمان‌سنجی‌شده + جمع‌بندی صف/خطا؛ بدون دادهٔ خصوصی
+  const h = (await call('GET', '/api/health')).json
+  assert.equal(h.ok, true); assert.equal(typeof h.db.ms, 'number')
+  assert.equal(h.jobs.failed >= 1, true, 'کار مرده در سلامت دیده می‌شود')
+  assert.equal(h.errorsOpen >= 2, true)
+
+  // ۵) فهرست خطاها: فقط مدیر کل/پشتیبانی؛ بستن → resolved؛ نقش بی‌مجوز ۴۰۳
+  assert.equal((await call('GET', '/api/admin/errors')).status, 401, 'بدون توکن ۴۰۱')
+  const list = (await call('GET', '/api/admin/errors', { token: admin })).json
+  assert.ok(Array.isArray(list) && list.length >= 2)
+  const first = list[0]
+  assert.equal((await call('POST', `/api/admin/errors/${first.id}/resolve`, { token: admin })).json.ok, true)
+  assert.equal(((await call('GET', '/api/admin/errors', { token: admin })).json.some((e) => e.id === first.id)), false, 'بسته‌شده از فهرست پیش‌فرض خارج شد')
+  // نقش محتوا error.read ندارد → 403 (توکن ساخت مستقیم)
+  const hashPw = await hashPassword('ContentPass1!')
+  const { lastInsertRowid: cid } = await db.prepare('INSERT INTO users (phone, name, password_hash, role, staff_role) VALUES (?, ?, ?, ?, ?)').run('09364440001', 'محتوایی', hashPw, 'admin', 'content')
+  const ctoken = signToken({ sub: cid, pv: pwStamp(hashPw) }, config.secret, 3600)
+  assert.equal((await call('GET', '/api/admin/errors', { token: ctoken })).status, 403, 'محتوا مجوز پایش خطا ندارد')
 })
