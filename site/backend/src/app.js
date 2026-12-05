@@ -118,13 +118,18 @@ export function createApp({ db, config, providers }) {
       if (req.method === 'OPTIONS') return send(204)
       const url = new URL(req.url, 'http://x')
       // فایل‌های آپلودشده (نام تصادفی ۳۲ هگز؛ هیچ مسیر دلخواهی خوانده نمی‌شود) — به‌صورت استریم، بدون بلوکه‌کردن سرور
+      // نکتهٔ امنیتی: در uploadDir فقط رسانهٔ محصول (تصویر/PDF دیتاشیت) ذخیره می‌شود که مدیر «محتوا» آپلود می‌کند؛
+      // سند خصوصی کاربر (مدرک هویتی و…) اینجا نگه داشته نمی‌شود؛ اگر روزی اضافه شد، سروِ آن باید کنترل دسترسی داشته باشد.
       const up = req.method === 'GET' && /^\/uploads\/([a-f0-9]{32}\.(png|jpg|webp|gif|pdf))$/.exec(url.pathname)
       if (up) {
         const file = path.join(config.uploadDir, up[1])
         const st = await fs.promises.stat(file).catch(() => null)
         if (!st) return send(404, { error: 'فایل پیدا نشد.' })
         const types = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', pdf: 'application/pdf' }
-        res.writeHead(200, { ...headers, 'Content-Type': types[up[2]], 'Content-Length': st.size, 'Cache-Control': 'public, max-age=31536000, immutable', 'Cross-Origin-Resource-Policy': 'cross-origin' })
+        // PDF هرگز inline اجرا نمی‌شود (باگ خوانندهٔ PDF): دانلود اجباری + sandbox بدون اسکریپت/same-origin
+        const pdf = up[2] === 'pdf'
+        const extra = pdf ? { 'Content-Disposition': 'attachment', 'Content-Security-Policy': "sandbox; default-src 'none'" } : { 'Cross-Origin-Resource-Policy': 'cross-origin' }
+        res.writeHead(200, { ...headers, 'Content-Type': types[up[2]], 'Content-Length': st.size, 'Cache-Control': 'public, max-age=31536000, immutable', ...extra })
         return pipeline(fs.createReadStream(file), res, () => {})
       }
 
