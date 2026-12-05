@@ -22,7 +22,7 @@ TEST_DATABASE_URL=postgres://aban:aban@localhost:5432/aban_test npm test
 # frontend build
 cd site/project && npm run build
 ```
-Last verified: **84/84 tests pass**, build 632.96 kB (size warning only).
+Last verified: **85/85 tests pass**, build main chunk 474.8 kB + admin chunk 167.3 kB (phase 5: blog/articles 5.3, analytics settings 5.4, admin chunk split — see `site/docs/PHASE-5-STATUS.md`).
 
 Important: create the Postgres database with a Unicode-aware locale. With `LC_CTYPE=C`, `pg_trgm` produces no trigrams for Persian letters and fuzzy search silently returns nothing. On this Windows host the test DB was created with `ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'fa_IR'` (see `site/backend/.env`); in Docker the default `en_US.utf8` is fine.
 
@@ -48,6 +48,6 @@ Important: create the Postgres database with a Unicode-aware locale. With `LC_CT
 - Do not commit `dist/`, `node_modules/`, logs, or local `.env`.
 
 ## Next steps
-- Card 4.11 payment gateways (only the implementable sandbox/abstraction parts until real accounts/keys arrive).
+- Phase 5 (5.3 blog, 5.4 analytics, bundle split) done. Next: real GA ID / domain / hosting from the employer; card 4.11 payment gateways (sandbox/abstraction parts until real accounts/keys arrive).
 - Real shipping/tracking contracts (post/tipax/barbari) — blocked on employer credentials.
 - Bundle code-split (632 kB chunk), `kit.jsx` `w-full`/`w-48` conflict, browser UI smoke test of 4.6–4.9 pages.
