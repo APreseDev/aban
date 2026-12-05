@@ -33,6 +33,7 @@ export function loadConfig(env = process.env) {
     allowFakeProviders: env.ALLOW_FAKE_PROVIDERS === 'true',
     dbPoolMax: Number(env.DB_POOL_MAX) || 10,
     dbSsl: env.DB_SSL === 'true', // برای دیتابیس‌های مدیریت‌شده (ابری) که SSL می‌خواهند
+    dbSslCa: env.DB_SSL_CA || '', // مسیر فایل CA یا خود PEM؛ گواهی سرور با rejectUnauthorized:true سنجیده می‌شود
     uploadDir: env.UPLOAD_DIR || './uploads',
     uploadLimit: 3 * 1024 * 1024,
     docUploadLimit: 15 * 1024 * 1024, // کاتالوگ/دیتاشیت PDF

@@ -1,3 +1,4 @@
+import fs from 'node:fs'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import pg from 'pg'
 import { migrations, NO_ID_TABLES, ALL_TABLES } from './schema.js'
@@ -114,16 +115,26 @@ async function migrate(db) {
 /**
  * اتصال به PostgreSQL و اجرای مهاجرت‌ها.
  * @param {string} url مثال: postgres://user:pass@localhost:5432/aban
- * @param {{schema?: string, poolMax?: number, ssl?: boolean}} opts  schema برای ایزوله‌کردن تست‌ها
+ * @param {{schema?: string, poolMax?: number, ssl?: boolean, ca?: string}} opts  schema برای ایزوله‌کردن تست‌ها؛
+ *   ssl با rejectUnauthorized:true و (در صورت تنظیم) ca — مسیر فایل PEM یا خودِ PEM.
  */
-export async function openDb(url, { schema, poolMax = 10, ssl = false } = {}) {
+export async function openDb(url, { schema, poolMax = 10, ssl = false, ca } = {}) {
   if (!url) throw new Error('DATABASE_URL تنظیم نشده است (مثال: postgres://user:pass@localhost:5432/aban).')
   if (schema && !/^[a-z_][a-z0-9_]{0,40}$/.test(schema)) throw new Error('نام schema نامعتبر است.')
   const opts = ['-c timezone=UTC']
   if (schema) opts.push(`-c search_path=${schema},public`)
+  let sslOpts
+  if (ssl) {
+    // گواهی سرور اعتبارسنجی می‌شود (MITM ممکن نیست)؛ CA از DB_SSL_CA (مسیر فایل یا خود PEM)
+    let caPem
+    if (ca) {
+      try { caPem = ca.includes('BEGIN CERTIFICATE') ? ca : (await fs.promises.readFile(ca, 'utf8')) } catch { throw new Error('DB_SSL_CA خوانده نشد (مسیر فایل PEM یا خود PEM بدهید).') }
+    }
+    sslOpts = { rejectUnauthorized: true, ...(caPem ? { ca: caPem } : {}) }
+  }
   const pool = new pg.Pool({
     connectionString: url, max: poolMax, options: opts.join(' '),
-    ssl: ssl ? { rejectUnauthorized: false } : undefined,
+    ssl: sslOpts,
     connectionTimeoutMillis: 10_000, idleTimeoutMillis: 30_000, statement_timeout: 20_000, application_name: 'aban-api',
   })
   // خطای اتصال بیکار (مثلاً ری‌استارت دیتابیس) نباید برنامه را از کار بیندازد

@@ -14,7 +14,7 @@ import { logError } from './errors.js'
 
 try { process.loadEnvFile?.('.env') } catch { /* فایل .env اختیاری است */ }
 const config = loadConfig()
-const db = await openDb(config.databaseUrl, { poolMax: config.dbPoolMax, ssl: config.dbSsl })
+const db = await openDb(config.databaseUrl, { poolMax: config.dbPoolMax, ssl: config.dbSsl, ca: config.dbSslCa })
 const providers = await loadProviders(config)
 const { server } = createApp({ db, config, providers })
 // کارت ۴.۹ — دفتر انبارها یک‌بار با موجودی مرجع هم‌تراز می‌شود (مثلاً پس از seed/import قدیمی)؛
