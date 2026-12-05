@@ -13,7 +13,7 @@ import { useAuth } from '../context/AuthContext.jsx'
 import { useCart, makeCartItem } from '../context/CartContext.jsx'
 import { useWishlist } from '../context/WishlistContext.jsx'
 import { formatPrice, toFa, faDateTime, stockOf, lowStockText } from '../utils/format.js'
-import { partnerPrice } from '../utils/partner.js'
+import { partnerPrice, campaignPctFor } from '../utils/partner.js'
 import { useSeo } from '../utils/seo.js'
 import { ProductPanel } from '../components/home/sections.jsx'
 import NotFound from './NotFound.jsx'
@@ -105,7 +105,7 @@ function ShareButton({ title }) {
 }
 
 export default function Product({ slug }) {
-  const { findProduct, findCategory, online, site, products = [] } = useData()
+  const { findProduct, findCategory, online, site, products = [], categories = [], campaigns = [] } = useData()
   const { partner } = useAuth()
   const { recent, pushRecent } = useWishlist()
   const base = findProduct(slug)
@@ -162,6 +162,7 @@ export default function Product({ slug }) {
     setAdded(true); setTimeout(() => setAdded(false), 2000)
   }
   const lowText = cur.inStock ? lowStockText(stock, th) : '' // «تنها ۳ عدد در انبار باقی مانده»
+  const campaignPct = p ? campaignPctFor(campaigns, p.category, categories) : 0 // ثبت سفارش همان درصد را سمت سرور اعمال می‌کند
   return (
     <Container className="pb-24 md:pb-6">
       <Breadcrumb items={[['خانه', '/'], ['فروشگاه', '/shop/'], [cat?.name || 'دسته‌بندی', categoryPath(p.category)], [p.name]]} />
@@ -202,6 +203,7 @@ export default function Product({ slug }) {
           <div className="rounded-xl bg-white p-4 shadow-raised">
             {cur.inStock ? <Price p={cur} large /> : <Badge>ناموجود</Badge>}
             {cur.inStock && partner?.discountPercent > 0 && <p className="mt-1 text-[14px] font-semibold text-green-700">قیمت ویژهٔ {partner.segmentText}: {formatPrice(partnerPrice(cur.price, partner.discountPercent))}</p>}
+            {cur.inStock && campaignPct > 0 && <p className="mt-1 text-[14px] font-semibold text-red-600">فروش ویژه ({toFa(campaignPct)}٪ تخفیف): {formatPrice(partnerPrice(cur.price, campaignPct))} تومان</p>}
             {online && <AlertBox slug={p.slug} inStock={cur.inStock} hasVariants={!!p.variants} variantId={v?.id} />}
             {lowText && <p role="status" className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-1 text-[13px] font-medium text-primary"><span aria-hidden className="size-2 rounded-full bg-primary" />{lowText}</p>}
             <div className="mt-4 flex flex-wrap items-center gap-3">

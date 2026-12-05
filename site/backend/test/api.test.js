@@ -2048,14 +2048,14 @@ async function makeStaff(db, config) {
   return out
 }
 
-test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۸۹×۶)', async (t) => {
+test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۹۳×۶)', async (t) => {
   const { call, close, db, config, routes } = await boot(); t.after(close)
   const staff = await makeStaff(db, config)
 
   // ۱) پوشش ثبت: هر مسیرِ ثبت‌شدهٔ /api/admin دقیقاً یک مجوزِ صریح دارد (مسیرِ بدون مجوز = خطا در همین تست)
   const registered = routes.filter((r) => r.path.startsWith('/api/admin')).map((r) => `${r.method} ${r.path}`).sort()
   const mapped = Object.keys(ROUTE_PERMISSIONS).sort()
-  assert.equal(registered.length, 89, `تعداد مسیرهای /api/admin باید ۸۹ باشد؛ الان ${registered.length} است`)
+  assert.equal(registered.length, 93, `تعداد مسیرهای /api/admin باید ۹۳ باشد؛ الان ${registered.length} است`)
   assert.deepEqual(mapped, registered, 'ROUTE_PERMISSIONS باید یک‌به‌یک با مسیرهای ثبت‌شده برابر باشد (نه کم، نه زیاد)')
   for (const [k, perm] of Object.entries(ROUTE_PERMISSIONS)) assert.ok(PERMISSIONS[perm], `مجوز ناشناخته برای ${k}: ${perm}`)
 
@@ -2790,4 +2790,64 @@ test('G14: کد معرف و تخفیف پلکانی (۶.۲) — دعوت، پا�
   assert.equal(big.json.tierDiscount, Math.floor(2 * p.price * 0.05), 'پلهٔ ۵٪ برقرار است')
   assert.equal(big.json.total, 2 * p.price + big.json.shipping - Math.floor(2 * p.price * 0.05))
   // سقف امتیاز روی مبلغِ پس از تخفیف پلکانی حساب می‌شود (سرور دوباره چک می‌کند؛ درخواستِ فراتر ۴۰۰ است)
+})
+
+// گام ۱۵ (کارت ۶.۳) — کمپین و فروش ویژه: CRUD ادمین، پنجرهٔ زمانی، قیمت پرداخت، محدودهٔ دسته
+test('G15: کمپین و فروش ویژه (۶.۳) — CRUD، پنجرهٔ زمان، قیمت سفارش/پیش‌فاکتور، محدودهٔ دسته', async (t) => {
+  const { call, close, db } = await boot(); t.after(close)
+  const admin = await adminLogin(call)
+  const p = await db.prepare("SELECT id, price, category_id FROM products WHERE slug = 'mock-faucet-black' AND in_stock = 1").get()
+  const cp = (price, pct) => { // همان فرمول partnerPrice؛ هر تغییری باید در pricing.js و utils/partner.js هم اعمال شود
+    if (!(pct > 0)) return price
+    const raw = (price * (100 - pct)) / 100
+    const r = raw >= 10000 ? Math.round(raw / 1000) * 1000 : Math.round(raw)
+    return Math.max(1, Math.min(price, r))
+  }
+  const otherCat = await db.prepare('SELECT slug FROM categories WHERE id <> ? LIMIT 1').get(p.category_id)
+
+  // ۱) CRUD ادمین: ساخت، اعتبارسنجی، ویرایش، حذف
+  assert.equal((await call('POST', '/api/admin/campaigns', { token: admin, body: { title: 'تست', discountPercent: 0, active: 1 } })).status, 400, 'درصد ۰ رد می‌شود')
+  assert.equal((await call('POST', '/api/admin/campaigns', { token: admin, body: { title: 'تست', discountPercent: 91, active: 1 } })).status, 400, 'درصد ۹۱ رد می‌شود')
+  assert.equal((await call('POST', '/api/admin/campaigns', { token: admin, body: { title: 'تست', discountPercent: 10, startsAt: '2030-01-02T00:00:00Z', endsAt: '2030-01-01T00:00:00Z', active: 1 } })).status, 400, 'پایان قبل از شروع رد می‌شود')
+  assert.equal((await call('POST', '/api/admin/campaigns', { token: admin, body: { title: 'تست', discountPercent: 10, categorySlug: 'no-such-cat', active: 1 } })).status, 400, 'دستهٔ ناموجود رد می‌شود')
+  const cAll = (await call('POST', '/api/admin/campaigns', { token: admin, body: { title: 'فروش ویژهٔ آبان', discountPercent: 10, active: 1 } })).json
+  assert.equal(cAll.discountPercent, 10)
+  assert.ok((await call('GET', '/api/admin/campaigns', { token: admin })).json.items.some((c) => c.id === cAll.id && c.active === true))
+  assert.equal((await call('PUT', `/api/admin/campaigns/${cAll.id}`, { token: admin, body: { title: 'فروش ویژهٔ آبان', discountPercent: 20, active: 1 } })).json.discountPercent, 20)
+  assert.equal((await call('DELETE', `/api/admin/campaigns/${cAll.id}`, { token: admin })).status, 204)
+  assert.equal((await call('GET', '/api/admin/campaigns', { token: admin })).json.items.some((c) => c.id === cAll.id), false)
+
+  // ۲) پنجرهٔ زمانی: فقط کمپینِ فعالِ داخل بازه عمومی است
+  await call('POST', '/api/admin/campaigns', { token: admin, body: { title: 'آینده', discountPercent: 30, startsAt: '2030-01-01T00:00:00Z', active: 1 } })
+  await call('POST', '/api/admin/campaigns', { token: admin, body: { title: 'گذشته', discountPercent: 40, endsAt: '2020-01-01T00:00:00Z', active: 1 } })
+  await call('POST', '/api/admin/campaigns', { token: admin, body: { title: 'خاموش', discountPercent: 50, active: 0 } })
+  await call('POST', '/api/admin/campaigns', { token: admin, body: { title: 'فعال الان', discountPercent: 10, active: 1 } })
+  const pub = (await call('GET', '/api/campaigns')).json
+  assert.equal(pub.length, 1, 'فقط کمپین فعالِ داخل بازه عمومی است')
+  assert.equal(pub[0].title, 'فعال الان')
+  assert.equal(pub[0].discountPercent, 10)
+  assert.equal(pub[0].endsAt, null)
+
+  // ۳) قیمت سفارش و پیش‌فاکتور = قیمت کمپین (گردشده با فرمول partnerPrice)
+  const expected = cp(p.price, 10)
+  const o = (await call('POST', '/api/orders', { body: { customer, items: [{ productId: p.id, qty: 2 }] } })).json
+  assert.equal(o.subtotal, expected * 2, 'جمع سفارش با قیمت کمپین است')
+  const pf = (await call('POST', '/api/proformas', { body: { customer, items: [{ productId: p.id, qty: 1 }] } })).json
+  assert.equal(pf.subtotal, expected, 'پیش‌فاکتور هم قیمت کمپین می‌گیرد')
+
+  // ۴) محدودهٔ دسته: کمپینِ دستهٔ دیگر روی این کالا اثر ندارد
+  const scoped = await call('POST', '/api/admin/campaigns', { token: admin, body: { title: 'دستهٔ دیگر', discountPercent: 60, categorySlug: otherCat.slug, active: 1 } })
+  assert.equal(scoped.status, 201)
+  const o2 = (await call('POST', '/api/orders', { body: { customer, items: [{ productId: p.id, qty: 1 }] } })).json
+  assert.equal(o2.subtotal, expected, 'کمپین دستهٔ دیگر اثری روی این کالا ندارد')
+  // و کمپینِ دستهٔ خودِ کالا اعمال می‌شود
+  const ownCat = await db.prepare('SELECT slug FROM categories WHERE id = ?').get(p.category_id)
+  await call('POST', '/api/admin/campaigns', { token: admin, body: { title: 'دستهٔ خودش', discountPercent: 25, categorySlug: ownCat.slug, active: 1 } })
+  const o3 = (await call('POST', '/api/orders', { body: { customer, items: [{ productId: p.id, qty: 1 }] } })).json
+  assert.equal(o3.subtotal, cp(p.price, 25), 'بهترین (بیشترین) درصد کمپین برقرار است')
+
+  // ۵) کمپین منقضی حتی اگر فعال باشد قیمت را عوض نمی‌کند
+  await call('POST', '/api/admin/campaigns', { token: admin, body: { title: 'منقضی', discountPercent: 80, endsAt: '2020-01-01T00:00:00Z', active: 1 } })
+  const o4 = (await call('POST', '/api/orders', { body: { customer, items: [{ productId: p.id, qty: 1 }] } })).json
+  assert.equal(o4.subtotal, cp(p.price, 25), 'کمپین منقضی بی‌اثر است')
 })

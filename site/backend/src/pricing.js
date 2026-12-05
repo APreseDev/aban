@@ -1,6 +1,7 @@
 import { HttpError } from './http.js'
 import { v, normDigits } from './validate.js'
 import { getSettings } from './settings.js'
+import { activeCampaigns, campaignPctFor } from './campaigns.js'
 
 // قیمت‌گذاری سبد سمت سرور (قیمت همیشه از دیتابیس خوانده می‌شود، نه از کلاینت) — مشترک بین «سفارش» و «پیش‌فاکتور».
 // requireStock=false: کالای ناموجود هم قیمت‌گذاری می‌شود (پیش‌فاکتور)؛ ولی ثبت سفارش برای آن ۴۰۹ می‌دهد.
@@ -22,6 +23,19 @@ export async function discountFor(db, user) {
 
 export async function priceCart(db, rawItems, { requireStock = true, discountPercent = 0 } = {}) {
   if (!Array.isArray(rawItems) || rawItems.length < 1 || rawItems.length > 50) throw new HttpError(400, 'سبد خرید خالی یا نامعتبر است.', { items: 'سبد خرید خالی یا نامعتبر است.' })
+  // کارت ۶.۳ — کمپین فعالِ هر کالا یک‌بار در ابتدا خوانده می‌شود؛ زنجیرهٔ دسته فقط وقتی لازم است.
+  const campaigns = await activeCampaigns(db)
+  let catMap = null
+  if (campaigns.some((c) => c.category_slug)) {
+    catMap = new Map((await db.prepare('SELECT id, slug, parent_id FROM categories').all()).map((c) => [c.id, c]))
+  }
+  const chainOf = (categoryId) => {
+    if (!catMap) return null
+    const cat = catMap.get(categoryId)
+    if (!cat) return null
+    const parent = cat.parent_id ? catMap.get(cat.parent_id) : null
+    return parent ? [cat.slug, parent.slug] : [cat.slug]
+  }
   const lines = []
   let subtotal = 0
   for (const [i, it] of rawItems.entries()) {
@@ -40,6 +54,8 @@ export async function priceCart(db, rawItems, { requireStock = true, discountPer
     }
     if (requireStock && !inStock) throw new HttpError(409, `«${name}» ناموجود است.`)
     const listPrice = price
+    // اول کمپین روی قیمت لیست، بعد تخفیف همکار روی قیمت کمپین (هر دو همان فرمول گردکردن)
+    price = partnerPrice(price, campaignPctFor(campaigns, chainOf(p.category_id)))
     price = partnerPrice(price, discountPercent)
     subtotal += price * qty
     lines.push({ productId, variantId, name, price, listPrice, qty, inStock })

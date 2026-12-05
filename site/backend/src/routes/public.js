@@ -13,6 +13,7 @@ import { publicRate } from '../rate.js'
 import { publicInstagram } from '../instagram.js'
 import { fire, notifyOrderStatus } from '../notify.js'
 import { priceCart, parseBuyerInfo, discountFor } from '../pricing.js'
+import { activeCampaigns } from '../campaigns.js'
 import { quoteShipping, shippingCostFor, trackShipment, SHIP_METHODS } from '../shipping.js'
 import { hashPassword, verifyPassword, signToken, pwStamp } from '../auth.js'
 
@@ -59,6 +60,8 @@ export function registerPublic(r, { db, config, needUser, providers }) {
 
   r.get('/api/slides', async () => (await db.prepare('SELECT * FROM slides WHERE active = 1 ORDER BY sort, id').all()).map(serializeSlide))
   r.get('/api/settings', async () => ({ ...(await publicSettings(db)), ...(await publicRate(db)), ...(await publicInstagram(db)), providers: Object.fromEntries(Object.entries(providers).map(([k, x]) => [k, { name: x.name, test: !!x.test, ...(x.label ? { label: x.label } : {}) }])) }))
+  // کارت ۶.۳ — کمپین‌های فعال برای بنر فروش ویژه و شمارندهٔ پایان
+  r.get('/api/campaigns', async () => (await activeCampaigns(db)).map((c) => ({ id: c.id, title: c.title, discountPercent: c.discount_percent, categorySlug: c.category_slug, startsAt: c.starts_at, endsAt: c.ends_at })))
   r.get('/api/banners', async () => (await db.prepare('SELECT * FROM banners WHERE active = 1 ORDER BY sort, id').all()).map(serializeBanner))
 
   // موجودی/قیمت زندهٔ چند کالا (برای سبد خرید) — خیلی سبک‌تر از دانلود دوبارهٔ کل کاتالوگ

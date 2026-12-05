@@ -11,7 +11,7 @@ import { banners as mockBanners } from '../data/banners.js'
 // در سایت واقعی اگر سرور در دسترس نباشد، به‌جای نمایش قیمت‌های فیک، صفحهٔ خطا با «تلاش مجدد» نشان داده می‌شود.
 const Ctx = createContext(null)
 const ALLOW_MOCK = !!(import.meta.env?.DEV || import.meta.env?.VITE_ALLOW_MOCK === 'true')
-const empty = { categories: [], brands: [], brandList: [], products: [], slides: [], banners: [], settings: null }
+const empty = { categories: [], brands: [], brandList: [], products: [], slides: [], banners: [], settings: null, campaigns: [] }
 const mock = { categories: mockCategories, brands: mockBrands, products: mockProducts, slides: mockSlides, banners: mockBanners, brandList: mockBrands.map((name) => ({ name })), settings: null }
 
 // همهٔ محصولات: نسخهٔ «سبک» (بدون توضیحات کامل/گالری/مشخصات که فقط صفحهٔ خود محصول لازم دارد) و صفحه‌ها هم‌زمان، نه پشت‌سرهم.
@@ -30,10 +30,10 @@ const jitter = (ms) => Math.round(ms * (0.75 + Math.random() * 0.5)) // پراک
 // دسته‌ها و محصولات ضروری‌اند؛ خطای برند/اسلاید/بنر/تنظیمات کل سایت را از کار نمی‌اندازد.
 async function loadAll() {
   const soft = (path, fb) => api(path).catch(() => fb)
-  const [categories, products, brands, slides, banners, settings] = await Promise.all([
-    api('/api/categories'), fetchAllProducts(), soft('/api/brands', []), soft('/api/slides', []), soft('/api/banners', []), soft('/api/settings', null),
+  const [categories, products, brands, slides, banners, settings, campaigns] = await Promise.all([
+    api('/api/categories'), fetchAllProducts(), soft('/api/brands', []), soft('/api/slides', []), soft('/api/banners', []), soft('/api/settings', null), soft('/api/campaigns', []),
   ])
-  return { categories, brands: brands.map((b) => b.name), brandList: brands, slides, banners, settings, products }
+  return { categories, brands: brands.map((b) => b.name), brandList: brands, slides, banners, settings, products, campaigns }
 }
 
 export function DataProvider({ children }) {

@@ -65,6 +65,9 @@ export const PERMISSIONS = {
   // وبلاگ و مقالات (کارت ۵.۳): نوشتن و دیدنِ پیش‌نویس‌ها = نقش محتوا (و مدیر کل)
   'article.read': ['content'],
   'article.write': ['content'],
+  // کمپین و فروش ویژه (کارت ۶.۳): مدیریت با محتوا، مشاهده با فروش
+  'campaign.read': ['sales', 'content'],
+  'campaign.write': ['content'],
   // کاربران و همکاران
   'user.read': ['sales', 'support'],
   'user.reset': [],
@@ -89,7 +92,7 @@ export const PERMISSIONS = {
 /** مجوزهایی که مسیرِ HTTP ندارند و فقط روی داده اعمال می‌شوند (برای تست پوشش) */
 export const DATA_PERMISSIONS = new Set(['pii.customer'])
 
-/** «متد مسیر» → مجوزِ صریح. همهٔ ۸۹ مسیرِ /api/admin باید اینجا باشند (تست G1). */
+/** «متد مسیر» → مجوزِ صریح. همهٔ ۹۳ مسیرِ /api/admin باید اینجا باشند (تست G1). */
 export const ROUTE_PERMISSIONS = {
   // admin.js — محصولات، کاتالوگ، رسانه
   'POST /api/admin/products': 'product.write',
@@ -158,6 +161,11 @@ export const ROUTE_PERMISSIONS = {
   'POST /api/admin/articles': 'article.write',
   'PUT /api/admin/articles/:id': 'article.write',
   'DELETE /api/admin/articles/:id': 'article.write',
+  // کارت ۶.۳ — کمپین و فروش ویژه
+  'GET /api/admin/campaigns': 'campaign.read',
+  'POST /api/admin/campaigns': 'campaign.write',
+  'PUT /api/admin/campaigns/:id': 'campaign.write',
+  'DELETE /api/admin/campaigns/:id': 'campaign.write',
   // کارت ۴.۹ — مدیریت چند انبار
   'GET /api/admin/warehouses': 'warehouse.read',
   'GET /api/admin/warehouses/:id/stock': 'warehouse.read',

@@ -14,11 +14,11 @@ import { Questions, Returns, Files, Notifications } from './Support.jsx'
 import Audit from './Audit.jsx'
 import Tickets from './Tickets.jsx'
 import { Partners, Rfqs, Warranties, Services } from './B2b.jsx'
-import { slideCfg, bannerCfg, categoryCfg, brandCfg, couponCfg, articleCfg } from './configs.jsx'
+import { slideCfg, bannerCfg, categoryCfg, brandCfg, couponCfg, articleCfg, campaignCfg } from './configs.jsx'
 import { can, NAV_PERM, ROLE_NAMES } from './perms.js'
 
 const nav = [
-  ['', 'داشبورد'], ['products', 'محصولات'], ['inventory', 'موجودی'], ['categories', 'دسته‌بندی‌ها'], ['brands', 'برندها'], ['slides', 'اسلایدر'], ['banners', 'بنرها'], ['articles', 'وبلاگ'],
+  ['', 'داشبورد'], ['products', 'محصولات'], ['inventory', 'موجودی'], ['categories', 'دسته‌بندی‌ها'], ['brands', 'برندها'], ['slides', 'اسلایدر'], ['banners', 'بنرها'], ['campaigns', 'فروش ویژه'], ['articles', 'وبلاگ'],
   ['rate', 'نرخ دلار'], ['instagram', 'اینستاگرام'], ['orders', 'سفارش‌ها'], ['returns', 'مرجوعی‌ها'], ['partners', 'همکاران'], ['rfqs', 'درخواست قیمت'], ['warranties', 'گارانتی‌ها'], ['services', 'نصب و تعمیر'], ['questions', 'پرسش و پاسخ'], ['files', 'کاتالوگ و دیتاشیت'], ['notifications', 'پیامک و ایمیل‌ها'], ['coupons', 'کد تخفیف'], ['messages', 'پیام‌ها'], ['reviews', 'نظرات'], ['users', 'کاربران'], ['audit', 'تاریخچه تغییرات'], ['tickets', 'تیکت‌ها'], ['settings', 'تنظیمات سایت'],
 ]
 
@@ -74,7 +74,7 @@ export default function AdminApp() {
     <p className="rounded-md bg-gold/20 p-4 text-[13px]">شما مجوز این بخش را ندارید. در صورت نیاز، با مدیر کل تماس بگیرید.</p>
   ) : {
     '': <Dashboard token={token} tick={tick} />, products: <Products {...props} />, inventory: <Inventory {...props} />, categories: <Crud key="c" cfg={categoryCfg} {...props} />, brands: <Crud key="b" cfg={brandCfg} {...props} />,
-    slides: <Crud key="s" cfg={slideCfg} {...props} />, banners: <Crud key="n" cfg={bannerCfg} {...props} />, articles: <Crud key="art" cfg={articleCfg} {...props} />, orders: <Orders {...props} />, returns: <Returns {...props} />, partners: <Partners {...props} />, rfqs: <Rfqs {...props} />, warranties: <Warranties {...props} />, services: <Services {...props} />, questions: <Questions {...props} />, files: <Files {...props} />, notifications: <Notifications {...props} />, coupons: <Crud key="cp" cfg={couponCfg} {...props} />, messages: <Messages {...props} />, reviews: <Reviews {...props} />, users: <Users {...props} />, audit: <Audit {...props} />, tickets: <Tickets {...props} />, settings: <Settings {...props} />, rate: <Rate {...props} />, instagram: <Instagram {...props} />,
+    slides: <Crud key="s" cfg={slideCfg} {...props} />, banners: <Crud key="n" cfg={bannerCfg} {...props} />, campaigns: <Crud key="cmp" cfg={campaignCfg} {...props} />, articles: <Crud key="art" cfg={articleCfg} {...props} />, orders: <Orders {...props} />, returns: <Returns {...props} />, partners: <Partners {...props} />, rfqs: <Rfqs {...props} />, warranties: <Warranties {...props} />, services: <Services {...props} />, questions: <Questions {...props} />, files: <Files {...props} />, notifications: <Notifications {...props} />, coupons: <Crud key="cp" cfg={couponCfg} {...props} />, messages: <Messages {...props} />, reviews: <Reviews {...props} />, users: <Users {...props} />, audit: <Audit {...props} />, tickets: <Tickets {...props} />, settings: <Settings {...props} />, rate: <Rate {...props} />, instagram: <Instagram {...props} />,
   }[section]
 
   return (

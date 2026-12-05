@@ -97,3 +97,21 @@ export const articleCfg = {
     { key: 'seoTitle', label: 'عنوان سئو (اختیاری)' }, { key: 'seoDescription', label: 'توضیح سئو (اختیاری)', wide: true },
   ],
 }
+
+// کارت ۶.۳ — کمپین و فروش ویژه. دستهٔ خالی = همهٔ کالاها؛ بازهٔ زمانی اختیاری.
+export const campaignCfg = {
+  title: 'کمپین و فروش ویژه', single: 'کمپین', path: '/api/admin/campaigns',
+  note: 'کمپینِ فعالِ داخل بازهٔ زمانی روی قیمت کالاها اعمال می‌شود (قیمت پرداخت در سبد و پیش‌فاکتور). دستهٔ خالی یعنی همهٔ کالاها؛ وگرنه فقط آن دسته و زیردسته‌هایش. گرد کردن قیمت مثل تخفیف همکار است.',
+  columns: [{ h: 'عنوان', cell: (c) => c.title }, { h: 'تخفیف', cell: (c) => `${c.discountPercent}٪` }, { h: 'دسته', cell: (c) => c.categorySlug || 'همه کالاها' }, { h: 'شروع', cell: (c) => (c.startsAt ? new Date(c.startsAt).toLocaleString('fa-IR') : '—') }, { h: 'پایان', cell: (c) => (c.endsAt ? new Date(c.endsAt).toLocaleString('fa-IR') : '—') }, { h: 'وضعیت', cell: act }],
+  blank: { title: '', discountPercent: 10, categorySlug: '', startsAt: '', endsAt: '', active: false },
+  fromItem: (c) => ({ title: c.title, discountPercent: c.discountPercent, categorySlug: c.categorySlug || '', startsAt: c.startsAt ? c.startsAt.slice(0, 16) : '', endsAt: c.endsAt ? c.endsAt.slice(0, 16) : '', active: c.active !== false }),
+  toBody: (f) => ({ title: f.title, discountPercent: Number(f.discountPercent), categorySlug: opt(f.categorySlug), startsAt: f.startsAt ? new Date(f.startsAt).toISOString() : undefined, endsAt: f.endsAt ? new Date(f.endsAt).toISOString() : undefined, active: f.active }),
+  fields: [
+    { key: 'title', label: 'عنوان کمپین', wide: true },
+    { key: 'discountPercent', label: 'درصد تخفیف (۱ تا ۹۰)', type: 'number' },
+    { key: 'categorySlug', label: 'نامک دسته (خالی = همه کالاها)', ltr: true, hint: 'مثال: faucets' },
+    { key: 'startsAt', label: 'زمان شروع (اختیاری)', type: 'datetime-local' },
+    { key: 'endsAt', label: 'زمان پایان (اختیاری)', type: 'datetime-local' },
+    { key: 'active', label: 'فعال', type: 'check' },
+  ],
+}

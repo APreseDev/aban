@@ -1,4 +1,5 @@
 import HeroSlider from '../components/home/HeroSlider.jsx'
+import CampaignBanner from '../components/home/CampaignBanner.jsx'
 import { CategoryStrip, PromoStrip, ProductPanel, FeaturedBox, BannerPair, BrandStrip, ContactBanner, InstagramBanner, TopSellers, byCategory } from '../components/home/sections.jsx'
 import { categoryPath } from '../data/categories.js'
 import { useData } from '../context/DataContext.jsx'
@@ -14,6 +15,7 @@ export default function Home() {
       <h1 className="sr-only">آبان؛ فروشگاه اینترنتی تجهیزات ساختمانی و تأسیساتی</h1>
       <HeroSlider />
       <CategoryStrip />
+      <CampaignBanner />
       <PromoStrip />
       <ProductPanel title="محصولات گرمایشی" to={categoryPath('heating')} tone="dark" items={by('heating')} />
       <FeaturedBox />

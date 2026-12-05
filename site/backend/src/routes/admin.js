@@ -571,6 +571,52 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     ctx.status = 204
   })
 
+  // کارت ۶.۳ — کمپین و فروش ویژه. دستهٔ خالی = همهٔ کالاها؛ بازهٔ زمانی اختیاری.
+  const CAMPAIGN_COLS = 'id, title, discount_percent AS "discountPercent", category_slug AS "categorySlug", starts_at AS "startsAt", ends_at AS "endsAt", active::boolean AS active, created_at AS "createdAt", updated_at AS "updatedAt"'
+  const parseCampaign = async (b) => {
+    const body = v.obj(b)
+    const date = (key, label) => {
+      if (body[key] == null || body[key] === '') return null
+      const d = new Date(body[key])
+      if (Number.isNaN(d.getTime())) throw new HttpError(400, `${label} نامعتبر است.`, { [key]: `${label} نامعتبر است.` })
+      return d
+    }
+    const startsAt = date('startsAt', 'زمان شروع')
+    const endsAt = date('endsAt', 'زمان پایان')
+    if (startsAt && endsAt && endsAt <= startsAt) throw new HttpError(400, 'زمان پایان باید بعد از زمان شروع باشد.', { endsAt: 'زمان پایان باید بعد از زمان شروع باشد.' })
+    const categorySlug = v.optStr(body.categorySlug, 'categorySlug', { max: 80 })
+    if (categorySlug) {
+      const cat = await db.prepare('SELECT id FROM categories WHERE slug = ?').get(categorySlug)
+      if (!cat) throw new HttpError(400, 'دستهٔ انتخابی پیدا نشد.', { categorySlug: 'دستهٔ انتخابی پیدا نشد.' })
+    }
+    return {
+      title: v.str(body.title, 'title', { min: 2, max: 120, label: 'عنوان' }),
+      discountPercent: v.int(body.discountPercent, 'discountPercent', { min: 1, max: 90, label: 'درصد تخفیف' }),
+      categorySlug: categorySlug || null,
+      startsAt,
+      endsAt,
+      active: v.bool(body.active) ? 1 : 0,
+    }
+  }
+  r.get(A('/campaigns'), needAdmin, async () => ({ items: await db.prepare(`SELECT ${CAMPAIGN_COLS} FROM campaigns ORDER BY active DESC, COALESCE(ends_at, 'infinity') ASC, id DESC`).all() }))
+  r.post(A('/campaigns'), needAdmin, async (ctx) => {
+    const c = await parseCampaign(ctx.body)
+    const id = Number((await db.prepare('INSERT INTO campaigns (title, discount_percent, category_slug, starts_at, ends_at, active) VALUES (?, ?, ?, ?, ?, ?)').run(c.title, c.discountPercent, c.categorySlug, c.startsAt, c.endsAt, c.active)).lastInsertRowid)
+    ctx.status = 201
+    return (await db.prepare(`SELECT ${CAMPAIGN_COLS} FROM campaigns WHERE id = ?`).get(id))
+  })
+  r.put(A('/campaigns/:id'), needAdmin, async (ctx) => {
+    const id = v.int(ctx.params.id, 'id', { min: 1 })
+    const c = await parseCampaign(ctx.body)
+    const n = (await db.prepare('UPDATE campaigns SET title=?, discount_percent=?, category_slug=?, starts_at=?, ends_at=?, active=?, updated_at=now() WHERE id=?').run(c.title, c.discountPercent, c.categorySlug, c.startsAt, c.endsAt, c.active, id)).changes
+    if (!n) throw new HttpError(404, 'کمپین پیدا نشد.')
+    return (await db.prepare(`SELECT ${CAMPAIGN_COLS} FROM campaigns WHERE id = ?`).get(id))
+  })
+  r.del(A('/campaigns/:id'), needAdmin, async (ctx) => {
+    if (!(await db.prepare('DELETE FROM campaigns WHERE id = ?').run(v.int(ctx.params.id, 'id', { min: 1 }))).changes) throw new HttpError(404, 'کمپین پیدا نشد.')
+    ctx.status = 204
+  })
+
   /* ---------- بنرها ---------- */
   const parseBanner = (b) => {
     v.obj(b)
