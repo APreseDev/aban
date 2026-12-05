@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import { HttpError, limiter } from '../http.js'
 import { permsFor } from '../permissions.js'
 import { v, normDigits } from '../validate.js'
@@ -28,6 +29,11 @@ export function registerPublic(r, { db, config, needUser, providers }) {
   const authLimit = limiter(L.auth, 'auth')
   const phoneLimit = limiter(L.authPhone, 'authphone')
   const trackLimit = limiter(L.track, 'track')
+  // سقف جداگانهٔ حدس‌زدن روی «کد سفارش» و «شمارهٔ موبایل» در مسیرهای مهمان (پیگیری/پرداخت)، مستقل از سقف IP
+  const trackCodeLimit = limiter(L.trackCode, 'trackcode')
+  const trackPhoneLimit = limiter(L.trackPhone, 'trackphone')
+  const payCodeLimit = limiter(L.payCode, 'paycode')
+  const payPhoneLimit = limiter(L.payPhone, 'payphone')
   const orderLimit = limiter(L.orders, 'orders')
   const contactLimit = limiter(L.contact, 'contact')
   const reviewLimit = limiter(L.reviews, 'reviews')
@@ -415,7 +421,10 @@ export function registerPublic(r, { db, config, needUser, providers }) {
       }
       const id = Number((await db.prepare('INSERT INTO orders (user_id, name, phone, city, address, note, total, province, postal, ship_method, payment, shipping, discount, coupon, installment_months, invoice_company, invoice_eco_code, invoice_national_id, email, tier_discount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(ctx.user?.id ?? null, customer.name, customer.phone, customer.city, customer.address, customer.note, total, province, postalRaw, shipMethod, payment, shipping, discount, couponCode, installmentMonths, buyer.company, buyer.economicCode, buyer.nationalId, customer.email, tierDiscount)).lastInsertRowid)
-      const code = `AB${100000 + id}`
+      // کد سفارش: پیشوند AB + ۱۲ نویسهٔ تصادفی base32 (قابل حدس نیست؛ کدِ ترتیبی AB100001 حدس‌پذیر بود)
+      const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+      const raw = crypto.randomBytes(12)
+      const code = `AB${[...raw].map((b) => B32[b & 31]).join('')}`
       await db.prepare('UPDATE orders SET code = ? WHERE id = ?').run(code, id)
       // کارت ۶.۱ — کسر امتیاز مصرف‌شده در دفترکل (داخل همان تراکنش سفارش)
       if (pointsUsed > 0) {
@@ -468,11 +477,13 @@ export function registerPublic(r, { db, config, needUser, providers }) {
   // پیگیری سفارش مهمان: کد سفارش + شماره موبایل
   // کارت ۴.۸ — کنار وضعیت سفارش، «کد رهگیری مرسوله» و (در صورت پشتیبانیِ ارائه‌دهنده) رویدادهای
   // رهگیری هم برمی‌گردد؛ خطای سرویس رهگیری فقط «اطلاعات در دسترس نیست» است و این پاسخ را نمی‌شکند.
-  r.get('/api/orders/track', trackLimit, async ({ query }) => {
-    const code = v.str(String(query.code || '').toUpperCase(), 'code', { max: 20, label: 'کد سفارش' })
-    const phone = v.phone(query.phone)
+  r.get('/api/orders/track', trackLimit, async (ctx) => {
+    const code = v.str(String(ctx.query.code || '').toUpperCase(), 'code', { max: 20, label: 'کد سفارش' })
+    const phone = v.phone(ctx.query.phone)
+    trackCodeLimit(ctx, code) // حدس کد/شماره مستقل از IP محدود می‌شود
+    trackPhoneLimit(ctx, phone)
     const o = await db.prepare('SELECT * FROM orders WHERE code = ? AND phone = ?').get(code, phone)
-    if (!o) throw new HttpError(404, 'سفارشی با این مشخصات پیدا نشد.')
+    if (!o) throw new HttpError(404, 'سفارشی با این مشخصات پیدا نشد.') // پیام یافتن/نیافتن یکسان نگه داشته می‌شود
     const out = (await withItems([o]))[0]
     const tracking = await trackShipment(providers, { code: out.trackingCode, shipMethod: o.ship_method, status: o.status, shippedAt: out.shippedAt })
     return tracking ? { ...out, tracking } : out

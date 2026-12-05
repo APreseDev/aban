@@ -82,7 +82,7 @@ test('orders: server-side pricing, stock, validation, tracking', async (t) => {
 
   // قیمت ارسالی کلاینت نادیده گرفته می‌شود
   const ok = await call('POST', '/api/orders', { body: { customer, items: [{ productId: simple.id, qty: 2, price: 1 }, { productId: variantProd.id, variantId: v1.id, qty: 1, price: 1 }] } })
-  assert.equal(ok.status, 201); assert.equal(ok.json.total, simple.price * 2 + v1.price); assert.match(ok.json.code, /^AB\d+$/)
+  assert.equal(ok.status, 201); assert.equal(ok.json.total, simple.price * 2 + v1.price); assert.match(ok.json.code, /^AB[A-Z2-7]{12}$/)
 
   assert.equal((await call('POST', '/api/orders', { body: { customer, items: [{ productId: oos.id, qty: 1 }] } })).status, 409)
   assert.equal((await call('POST', '/api/orders', { body: { customer, items: [{ productId: variantProd.id, qty: 1 }] } })).status, 400) // مدل لازم است
@@ -699,7 +699,7 @@ test('idempotent order: repeated Idempotency-Key returns the same order and decr
   const h = { 'Idempotency-Key': 'key-0123456789-abcdef' }
   const a = await call('POST', '/api/orders', { body, headers: h })
   const b = await call('POST', '/api/orders', { body, headers: h })
-  assert.equal(a.status, 201); assert.equal(b.status, 200); assert.equal(b.json.code, a.json.code); assert.match(a.json.code, /^AB\d+$/)
+  assert.equal(a.status, 201); assert.equal(b.status, 200); assert.equal(b.json.code, a.json.code); assert.match(a.json.code, /^AB[A-Z2-7]{12}$/)
   assert.equal((await db.prepare('SELECT stock FROM products WHERE id = ?').get(p.id)).stock, 17)
   assert.equal((await db.prepare('SELECT COUNT(*) n FROM orders').get()).n, 1)
   // کلید دیگر (یا بدون کلید) = سفارش جدید؛ کلید کوتاه/نامعتبر نادیده گرفته می‌شود

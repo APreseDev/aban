@@ -6,6 +6,9 @@ const PAY_STATUSES = ['pending', 'paid', 'failed']
 
 export function registerPayments(r, { db, config, providers, needAdmin }) {
   const payLimit = limiter(config.limits.pay, 'pay')
+  // سقف جداگانهٔ حدس‌زدن روی «کد سفارش» و «شمارهٔ موبایل» در مسیر مهمان، مستقل از سقف IP
+  const payCodeLimit = limiter(config.limits.payCode, 'paycode')
+  const payPhoneLimit = limiter(config.limits.payPhone, 'payphone')
   const deps = { db, config, providers }
 
   // جدول اقساط (نمونه یا واقعی، بسته به ارائه‌دهنده) برای سبد خرید و صفحهٔ پرداخت
@@ -18,13 +21,18 @@ export function registerPayments(r, { db, config, providers, needAdmin }) {
   r.post('/api/payments/start', payLimit, async (ctx) => {
     const b = v.obj(ctx.body)
     const code = v.str(String(b.code ?? '').toUpperCase(), 'code', { max: 20, label: 'کد سفارش' })
+    payCodeLimit(ctx, code) // حدس کد/شماره مستقل از IP محدود می‌شود
     const order = await db.prepare('SELECT * FROM orders WHERE code = ?').get(code)
     let allowed = false
     if (order) {
       if (ctx.user && order.user_id === ctx.user.id) allowed = true
-      else if (b.phone != null && b.phone !== '') allowed = order.phone === v.phone(b.phone)
+      else if (b.phone != null && b.phone !== '') {
+        const phone = v.phone(b.phone)
+        payPhoneLimit(ctx, phone)
+        allowed = order.phone === phone
+      }
     }
-    if (!allowed) throw new HttpError(404, 'سفارشی با این مشخصات پیدا نشد.')
+    if (!allowed) throw new HttpError(404, 'سفارشی با این مشخصات پیدا نشد.') // پیام یافتن/نیافتن یکسان
     const months = b.months == null || b.months === '' ? undefined : v.int(b.months, 'months', { min: 1, max: 60, label: 'مدت اقساط' })
     const out = await startPayment(deps, order, { kind: b.method, months })
     ctx.status = 201

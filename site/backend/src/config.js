@@ -47,6 +47,11 @@ export function loadConfig(env = process.env) {
       auth: { windowMs: 15 * 60_000, max: 40 },
       authPhone: { windowMs: 15 * 60_000, max: 10 },
       track: { windowMs: 15 * 60_000, max: 30 },
+      // سقف جداگانهٔ حدس کد سفارش/شماره موبایل در مسیرهای مهمان (پیگیری و پرداخت)
+      trackCode: { windowMs: 15 * 60_000, max: 10 },
+      trackPhone: { windowMs: 15 * 60_000, max: 10 },
+      payCode: { windowMs: 15 * 60_000, max: 10 },
+      payPhone: { windowMs: 15 * 60_000, max: 10 },
       orders: { windowMs: 60 * 60_000, max: 60 },
       contact: { windowMs: 60 * 60_000, max: 5 },
       reviews: { windowMs: 60 * 60_000, max: 10 },
