@@ -50,8 +50,23 @@ export function createApp({ db, config, providers }) {
   registerB2b(router, { db, config, providers, needUser, needAdmin })
   registerAdmin(router, { db, config, needAdmin, providers })
 
-  // پشت یک پروکسی مورداعتماد (Nginx) آخرین مقدار X-Forwarded-For را خود پروکسی اضافه کرده؛ مقدارهای قبلی را کاربر می‌تواند جعل کند.
-  const clientIp = (req) => (config.trustProxy && req.headers['x-forwarded-for'] ? String(req.headers['x-forwarded-for']).split(',').pop().trim() : req.socket.remoteAddress) || 'unknown'
+  // پشت پروکسی مورداعتماد (Nginx): IP واقعی کاربر. تعداد پروکسی‌های مورداعتماد از config می‌آید
+  // (TRUSTED_PROXY_COUNT، پیش‌فرض ۱) و از «انتهای» X-Forwarded-For به همان تعداد شمرده می‌شود؛
+  // مقادیرِ قبلیِ زنجیره را کاربر می‌تواند جعل کند.
+  // اگر پروکسی X-Real-IP بفرستد، همان ملاک است (فقط اولین پروکسیِ مورداعتماد باید آن را ست کند).
+  const clientIp = (req) => {
+    const socket = req.socket.remoteAddress || 'unknown'
+    if (!config.trustProxy) return socket
+    const real = req.headers['x-real-ip']
+    if (typeof real === 'string' && real.trim()) return real.trim()
+    const xff = req.headers['x-forwarded-for']
+    if (typeof xff === 'string' && xff.trim()) {
+      const parts = xff.split(',').map((s) => s.trim()).filter(Boolean)
+      const n = Math.max(1, config.trustedProxyCount || 1)
+      return parts[Math.max(0, parts.length - n)] || socket
+    }
+    return socket
+  }
 
   // کش پاسخ‌ها: با هر درخواست نوشتنیِ موفق (سفارش، ویرایش مدیر، نظر، آپلود…) نسخه بالا می‌رود و همهٔ کش‌ها باطل می‌شوند.
   let version = 0

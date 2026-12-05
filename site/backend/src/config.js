@@ -40,6 +40,8 @@ export function loadConfig(env = process.env) {
     secret,
     corsOrigins: (env.CORS_ORIGIN || 'http://localhost:5173').split(',').map((s) => s.trim()).filter(Boolean),
     trustProxy: env.TRUST_PROXY === 'true',
+    // تعداد پروکسی‌های مورداعتماد در زنجیره (برای خواندن IP واقعی از انتهای X-Forwarded-For)
+    trustedProxyCount: Number(env.TRUSTED_PROXY_COUNT) || 1,
     tokenTtlSec: 7 * 24 * 3600,
     limits: {
       // سقف بر اساس IP است و بسیاری از کاربران موبایل در ایران پشت یک IP مشترک‌اند، پس سخاوتمندانه‌تر است؛
