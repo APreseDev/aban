@@ -22,7 +22,7 @@ TEST_DATABASE_URL=postgres://aban:aban@localhost:5432/aban_test npm test
 # frontend build
 cd site/project && npm run build
 ```
-Last verified: **91/91 tests pass**, build main chunk 474.8 kB + admin chunk 167.3 kB (phase 6: loyalty, referral, campaigns, marketing, push, PWA, wallet/gift cards — see `site/docs/PHASE-6-STATUS.md`; permission matrix now 102×6).
+Last verified: **95/95 tests pass**, build main chunk ~499 kB + admin chunk ~189 kB (phase 7 complete: admin MFA, pg_dump backups + verified restore, PostgreSQL job queue, error monitoring, dark mode + i18n, swappable tax-system integration — see `site/docs/PHASE-7-STATUS.md`; permission matrix now 105×6).
 
 Important: create the Postgres database with a Unicode-aware locale. With `LC_CTYPE=C`, `pg_trgm` produces no trigrams for Persian letters and fuzzy search silently returns nothing. On this Windows host the test DB was created with `ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'fa_IR'` (see `site/backend/.env`); in Docker the default `en_US.utf8` is fine.
 
@@ -48,6 +48,6 @@ Important: create the Postgres database with a Unicode-aware locale. With `LC_CT
 - Do not commit `dist/`, `node_modules/`, logs, or local `.env`.
 
 ## Next steps
-- Phase 5 (5.3 blog, 5.4 analytics, bundle split) and phase 6 (6.1–6.7, all non-real-data parts) are done and committed. Next: phase 7 (security/stability/infra: admin MFA, pg_dump backups, job queue, error monitoring, i18n/dark mode).
-- Real-data blockers (employer-only): GA ID / domain / hosting; card 4.11 payment gateway accounts/keys; shipping/tracking contracts; SMS/email provider keys; push VAPID keys; real catalog content import (PDFs exist, deferred to end of project by decision).
-- Browser UI smoke test of 4.6–4.9 and phase 6 pages; PWA install test on real devices (needs HTTPS hosting).
+- All roadmap phases are done: 4.1–4.10, 5.3–5.4 + bundle split, 6.1–6.7, 7.1–7.6 (all non-real-data parts). Phase 7 (۷.۱–۷.۶) is the last phase of the roadmap — see `site/docs/PHASE-7-STATUS.md`.
+- Remaining work is blocked on the employer only: GA ID / domain / hosting; card 4.11 payment gateway accounts/keys; official سامانهٔ مؤدیان access (`TAX_PROVIDER`); shipping/tracking contracts; SMS/email provider keys; push VAPID keys; backup scheduling on the real host; MFA QR on HTTPS; real catalog content import (PDFs exist, deferred to end of project by decision).
+- Browser UI smoke test of 4.6–4.9, phase 6 pages, and dark-mode/i18n switching; PWA install test on real devices (needs HTTPS hosting).

@@ -3,8 +3,8 @@
 Updated: 2026-12-05
 
 ## Verified
-- Backend tests: **91/91 pass** (`site/backend`, PostgreSQL 16; test DB on `127.0.0.1:5433` with `LC_CTYPE='fa_IR'`), including the 102-route permission matrix and `G13`–`G18` (phases 5–6).
-- Frontend build: passes; bundle code-split since phase 5 (main chunk 474.8 kB + admin chunk 167.3 kB, no size warning).
+- Backend tests: **95/95 pass** (`site/backend`, PostgreSQL 16; test DB on `127.0.0.1:5433` with `LC_CTYPE='fa_IR'`), including the 105-route permission matrix and `G13`–`G22` (phases 5–7).
+- Frontend build: passes; bundle code-split since phase 5 (main chunk ~499 kB + admin chunk ~189 kB, no size warning).
 - Note: a test DB created with `LC_CTYPE=C` silently breaks Persian fuzzy search (`pg_trgm` returns zero trigrams). Create the test/production DB with a Unicode-aware locale (e.g. `en_US.utf8` in Docker, `fa_IR` on this Windows host); no code change was needed.
 
 ## Phase 4 done and committed
@@ -32,10 +32,23 @@ Updated: 2026-12-05
 
 See `site/docs/PHASE-6-STATUS.md` for per-card detail.
 
+## Phase 7 done and committed (2026-12-05) — last phase of the roadmap
+- 7.1 admin MFA — `e614943` (RFC 6238 TOTP without deps, hashed recovery codes, 5-fail/15-min lock, `019_mfa`, second-stage login, admin setting + UI, `G19`).
+- 7.2 PostgreSQL backups — `74b4e14` (`scripts/backup.mjs` pg_dump -Fc with retention + `scripts/restore.mjs` guard; real round-trip restore verified vs `aban_dev`).
+- 7.3 job queue — `ee9fdd9` (`020_jobs`, PostgreSQL-based queue with SKIP LOCKED claim + dedupe, exponential backoff, dead-letter, `JOBS_QUEUE=1`, campaign sends per-recipient, `G20`).
+- 7.4 error monitoring — `c30a55a` (`021_error_log`, sensitive-key scrub, 500s/unhandledRejections/dead jobs logged, extended `/api/health`, admin Errors page, `G21`).
+- 7.5 dark mode + i18n — `689a8b8` (`[data-theme="dark"]` palette, persisted theme, fa/en dictionaries with `t()` fallback, RTL preserved, header toggles).
+- 7.6 tax system (سامانهٔ مؤدیان) — `20a776e` (`022_tax_invoices`, swappable provider contract `submitInvoice`, none/fake providers, invoice payload from order + seller settings, jobs-queue integration with idempotency, admin list route `tax.read`, `G22`). Official connection: **blocked** on employer access.
+
+See `site/docs/PHASE-7-STATUS.md` for per-card detail and blocked items.
+
 ## Remaining
 - Card 4.11 (payment gateways): implementable parts (dual-gateway abstraction, selection, idempotency, sandbox/real separation) — **real connection blocked** pending the employer's official gateway accounts/keys.
+- Official سامانهٔ مؤدیان (tax) connection — **blocked** pending employer's official sandbox/access + seller identity data; then `TAX_PROVIDER=<official>` provider + real test (`20a776e` has the swappable design ready).
 - Real shipping + courier tracking connection (post/tipax/barbari): **blocked** — no contract/credentials; only the `fake` simulator exists and is labelled as such everywhere.
 - Real SMS/email provider keys, push VAPID keys: **blocked** — code paths and `fake` providers are ready; only `.env` values are missing.
-- ~~Code-split the 632 kB JS bundle (Vite chunk warning).~~ — done in phase 5 (main 474.8 kB + admin 167.3 kB).
-- ~~`kit.jsx` `w-full` CSS conflict~~ — fixed (2026-12-05): default `w-full` is dropped when another width class is given (`kit.jsx` `withWidth`).
+- Backup scheduling on the real host (cron / Task Scheduler): blocked on hosting decision; scripts are ready and restore-verified.
+- MFA QR code image: pending real HTTPS hosting (manual secret entry works today).
+- PWA device test + dark-mode/i18n visual review: pending real HTTPS hosting.
+- Real catalog/content import from the employer's product PDFs: deferred to end of project by the employer's request.
 - Browser UI smoke check for 4.6–4.9 and the new phase 6 pages; real SMS/push delivery; PWA install test on real devices (needs HTTPS hosting).
