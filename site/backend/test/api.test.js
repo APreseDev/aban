@@ -47,13 +47,13 @@ test('catalog: categories, brands, slides, products', async (t) => {
   const { call, close } = await boot(); t.after(close)
   assert.equal((await call('GET', '/api/health')).json.ok, true)
   const cats = (await call('GET', '/api/categories')).json
-  assert.equal(cats.length, 9)
+  assert.equal(cats.length, 10)
   assert.deepEqual(cats.find((c) => c.slug === 'faucets').children.map((c) => c.slug), ['all-faucets'])
   assert.equal((await call('GET', '/api/brands')).json.length, 51)
   assert.equal((await call('GET', '/api/slides')).json.length, 8)
 
   const all = (await call('GET', '/api/products?limit=500')).json
-  assert.equal(all.total, 66); assert.equal(all.items.length, 66)
+  assert.equal(all.total, 68); assert.equal(all.items.length, 68)
   const heating = (await call('GET', '/api/products?category=heating')).json
   assert.ok(heating.items.length > 0 && heating.items.every((p) => p.category === 'heating'))
   const sale = (await call('GET', '/api/products?sale=1&limit=500')).json

@@ -68,6 +68,13 @@
    "confirmed": false,
    "sort": 8,
    "children": []
+  },
+  {
+   "slug": "tiles-ceramics",
+   "name": "کاشی و سرامیک",
+   "confirmed": true,
+   "sort": 9,
+   "children": []
   }
  ],
  "brands": [
@@ -978,6 +985,50 @@
    "price": 3150000,
    "oldPrice": null,
    "inStock": false,
+   "short": "نمونه نمایشی.",
+   "specs": [],
+   "variants": []
+  },
+  {
+   "slug": "mock-tiles-wall-glossy",
+   "name": "کاشی دیواری براق ۶۰×۱۲۰ (نمونه)",
+   "category": "tiles-ceramics",
+   "brand": "Clay Berg",
+   "price": 1850000,
+   "oldPrice": 2100000,
+   "inStock": true,
+   "short": "نمونه نمایشی برای دستهٔ کاشی و سرامیک. مشخصات واقعی بعداً با کاتالوگ اصلی جایگزین می‌شود.",
+   "specs": [
+    [
+     "جنس",
+     "سرامیک"
+    ],
+    [
+     "ابعاد",
+     "۶۰×۱۲۰"
+    ]
+   ],
+   "variants": [
+    {
+     "name": "سفید",
+     "price": 1850000,
+     "inStock": true
+    },
+    {
+     "name": "طوسی",
+     "price": 1920000,
+     "inStock": true
+    }
+   ]
+  },
+  {
+   "slug": "mock-ceramic-floor-matte",
+   "name": "سرامیک کف مات ۸۰×۸۰ (نمونه)",
+   "category": "tiles-ceramics",
+   "brand": "Quaxel",
+   "price": 2350000,
+   "oldPrice": null,
+   "inStock": true,
    "short": "نمونه نمایشی.",
    "specs": [],
    "variants": []

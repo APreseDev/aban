@@ -9,6 +9,7 @@ export const categories = [
   { slug: 'kitchen', name: 'تجهیزات آشپزخانه' },
   { slug: 'cooling', name: 'سیستم‌های سرمایشی' },
   { slug: 'tools', name: 'ابزارآلات' },
+  { slug: 'tiles-ceramics', name: 'کاشی و سرامیک', confirmed: true },
 ]
 export const categoryPath = (slug, child) => `/product-category/${slug}/${child ? child + '/' : ''}`
 export const findCategory = (slug) => categories.find((c) => c.slug === slug)
