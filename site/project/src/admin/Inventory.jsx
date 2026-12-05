@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from '../router.jsx'
 import { api, assetUrl } from '../api/client.js'
 import { btn, fa, Input, Select, Table, Pill } from './kit.jsx'
+import { can } from './perms.js'
 
 // گزارش موجودی و هشدار کمبود (کارت ۴.۲). همهٔ اعداد از /api/admin/inventory می‌آیند
 // و از همان منبع سفارش‌ها (products.stock / product_variants.stock) خوانده می‌شوند.
@@ -53,7 +54,235 @@ function StockCell({ item, token, toast, onSaved }) {
   )
 }
 
-export default function Inventory({ token, toast, onChanged }) {
+/* کارت ۴.۹ — مدیریت چند انبار: تعریف انبار، موجودی هر انبار، جابه‌جایی و رویداد آن.
+   «موجودی کل» همچنان از products.stock می‌آید؛ این بخش فقط دفتر تفکیکی همان موجودی است. */
+function Warehouses({ token, toast, perms, onChanged }) {
+  const manage = can(perms, 'warehouse.manage')
+  const [whs, setWhs] = useState(null)
+  const [sel, setSel] = useState(null)
+  const [stock, setStock] = useState(null)
+  const [qText, setQText] = useState('')
+  const [q, setQ] = useState('')
+  const [transfers, setTransfers] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [nw, setNw] = useState({ name: '', address: '', sort: '' })
+  const [tf, setTf] = useState({ toId: '', item: '', qty: '1', note: '' })
+
+  const load = useCallback(async () => {
+    try {
+      const list = await api('/api/admin/warehouses', { token, fresh: true })
+      setWhs(list)
+      setSel((s) => (s != null && list.some((w) => w.id === s) ? s : list[0]?.id ?? null))
+    } catch (e) { toast(e.message, true) }
+  }, [token, toast])
+  useEffect(() => { load() }, [load])
+
+  const loadStock = useCallback(async () => {
+    if (sel == null) return
+    try { setStock(await api(`/api/admin/warehouses/${sel}/stock${q ? `?q=${encodeURIComponent(q)}` : ''}`, { token, fresh: true })) }
+    catch (e) { toast(e.message, true) }
+  }, [sel, q, token, toast])
+  useEffect(() => { loadStock() }, [loadStock])
+
+  const loadTransfers = useCallback(async () => {
+    try { setTransfers(await api('/api/admin/warehouses/transfers?limit=50', { token, fresh: true })) }
+    catch { setTransfers(null) }
+  }, [token])
+  useEffect(() => { loadTransfers() }, [loadTransfers])
+
+  // جست‌وجوی انبار با تأخیر کوتاه
+  useEffect(() => {
+    const t = setTimeout(() => setQ((cur) => (cur === qText.trim() ? cur : qText.trim())), 350)
+    return () => clearTimeout(t)
+  }, [qText])
+
+  const run = async (fn) => {
+    setBusy(true)
+    try { await fn(); await load(); await loadStock(); await loadTransfers(); onChanged?.() }
+    catch (e) { toast(e.message, true) } finally { setBusy(false) }
+  }
+  const addWarehouse = (e) => {
+    e.preventDefault()
+    if (!nw.name.trim()) { toast('نام انبار را وارد کنید.', true); return }
+    run(() => api('/api/admin/warehouses', {
+      method: 'POST', token,
+      body: { name: nw.name.trim(), address: nw.address.trim(), ...(nw.sort !== '' ? { sort: Number(nw.sort) } : {}) },
+    }).then((w) => { setNw({ name: '', address: '', sort: '' }); setSel(w.id) }))
+  }
+  const patch = (id, body) => run(() => api(`/api/admin/warehouses/${id}`, { method: 'PATCH', token, body }))
+  const pickWarehouse = (id) => { setSel(id); setTf((t) => ({ ...t, item: '' })) }
+  const sendTransfer = (e) => {
+    e.preventDefault()
+    const [productId, variantId] = String(tf.item).split(':').map(Number)
+    if (!tf.item || !tf.toId || !productId) { toast('انبار مقصد و کالا را انتخاب کنید.', true); return }
+    run(() => api('/api/admin/warehouses/transfers', {
+      method: 'POST', token,
+      body: { fromId: sel, toId: Number(tf.toId), productId, variantId: variantId || 0, qty: Number(tf.qty), note: tf.note },
+    }).then(() => setTf({ toId: '', item: '', qty: '1', note: '' })))
+  }
+
+  const cur = whs?.find((w) => w.id === sel) || null
+  const others = (whs || []).filter((w) => w.id !== sel && w.active)
+  const items = stock?.items || []
+  const variants = stock?.variants || []
+  // هر گزینه یک «واحد شمارش‌پذیر» است: محصول ساده (variantId=0) یا یک مدل.
+  const choices = [
+    ...items.map((i) => ({ key: `${i.productId}:0`, productId: i.productId, variantId: 0, label: i.name, qty: i.qty })),
+    ...variants.map((v) => ({ key: `${v.productId}:${v.variantId}`, productId: v.productId, variantId: v.variantId, label: `${v.name} — ${v.variant}`, qty: v.qty })),
+  ].filter((c) => c.qty > 0)
+
+  return (
+    <div className="mt-8">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-[14px] font-semibold">مدیریت چند انبار</h2>
+        <p className="text-[11px] text-subtle">موجودی کل همیشه = جمع موجودی همهٔ انبارها؛ جابه‌جایی فقط بین انبارهاست و به کل اضافه/کم نمی‌کند.</p>
+      </div>
+
+      {whs === null && <p role="status" className="text-muted">در حال بارگذاری انبارها…</p>}
+      {whs && (
+        <>
+          <Table head={['انبار', 'جمع موجودی', 'تعداد کالا', 'وضعیت', 'عمل']}>
+            {whs.map((w) => (
+              <tr key={w.id} className={w.id === sel ? 'bg-snow' : ''}>
+                <td><button type="button" className="text-start font-medium text-primary underline" onClick={() => pickWarehouse(w.id)}>{w.name}</button>
+                  <span className="block text-[11px] text-subtle">{w.address || 'بدون نشانی'}{w.slug ? ` · ${w.slug}` : ''}</span></td>
+                <td>{fa(w.totalQty)}</td>
+                <td>{fa(w.productCount)}</td>
+                <td className="whitespace-nowrap">
+                  {w.isDefault && <Pill tone="green">پیش‌فرض</Pill>}{' '}
+                  <Pill tone={w.active ? 'blue' : 'gray'}>{w.active ? 'فعال' : 'غیرفعال'}</Pill>
+                </td>
+                <td>
+                  {manage && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {!w.isDefault && <button type="button" className={`${btn.ghost} !h-8`} disabled={busy} onClick={() => patch(w.id, { isDefault: true })}>پیش‌فرض</button>}
+                      {!w.isDefault && <button type="button" className={`${btn.ghost} !h-8`} disabled={busy} onClick={() => patch(w.id, { active: !w.active })}>{w.active ? 'غیرفعال' : 'فعال'}</button>}
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </Table>
+
+          {manage && (
+            <form onSubmit={addWarehouse} className="mt-3 flex flex-wrap items-end gap-2 rounded-xl bg-white p-3 shadow-raised">
+              <label className="text-[12px]">نام انبار
+                <Input required value={nw.name} onChange={(e) => setNw({ ...nw, name: e.target.value })} className="w-44" placeholder="مثلاً انبار شعبه شمال" /></label>
+              <label className="text-[12px]">نشانی
+                <Input value={nw.address} onChange={(e) => setNw({ ...nw, address: e.target.value })} className="w-56" placeholder="اختیاری" /></label>
+              <label className="text-[12px]">ترتیب
+                <Input type="number" min="0" value={nw.sort} onChange={(e) => setNw({ ...nw, sort: e.target.value })} className="w-20" placeholder="0" /></label>
+              <button type="submit" className={btn.primary} disabled={busy}>+ افزودن انبار</button>
+            </form>
+          )}
+
+          {cur && manage && (
+            <div className="mt-3 flex flex-wrap items-end gap-2 rounded-xl bg-white p-3 shadow-raised">
+              <span className="text-[12px] text-subtle">ویرایش «{cur.name}»</span>
+              <label className="text-[12px]">نام
+                <Input defaultValue={cur.name} key={`n${cur.id}`} onBlur={(e) => e.target.value.trim() && e.target.value !== cur.name && patch(cur.id, { name: e.target.value.trim() })} className="w-44" /></label>
+              <label className="text-[12px]">نشانی
+                <Input defaultValue={cur.address} key={`a${cur.id}`} onBlur={(e) => e.target.value !== cur.address && patch(cur.id, { address: e.target.value })} className="w-56" /></label>
+            </div>
+          )}
+
+          {/* موجودی انبار انتخاب‌شده */}
+          <div className="mt-4">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-[13px] font-semibold">موجودی «{cur?.name ?? '—'}»</h3>
+              <Input aria-label="جست‌وجوی کالا در این انبار" placeholder="جست‌وجوی نام/کد کالا…" value={qText} onChange={(e) => setQText(e.target.value)} className="w-56" />
+            </div>
+            {!stock && <p role="status" className="text-muted">در حال بارگذاری…</p>}
+            {stock && (
+              <>
+                <Table head={['کالا', 'SKU', 'در این انبار', 'موجودی کل']} empty={!items.length && !variants.length}>
+                  {items.map((i) => (
+                    <tr key={i.productId}>
+                      <td className="max-w-[240px]"><span className="block truncate font-medium">{i.name}</span></td>
+                      <td dir="ltr" className="text-start text-[12px] text-subtle">{i.sku || '—'}</td>
+                      <td>{fa(i.qty)}</td>
+                      <td className="text-subtle">{i.total == null ? '—' : fa(i.total)}</td>
+                    </tr>
+                  ))}
+                </Table>
+                {variants.length > 0 && (
+                  <div className="mt-4">
+                    <h4 className="mb-2 text-[13px] font-semibold">مدل‌های همین انبار</h4>
+                    <Table head={['کالا', 'مدل', 'SKU', 'در این انبار', 'موجودی کل']}>
+                      {variants.map((v) => (
+                        <tr key={v.variantId}>
+                          <td className="max-w-[200px]"><span className="block truncate font-medium">{v.name}</span></td>
+                          <td>{v.variant}</td>
+                          <td dir="ltr" className="text-start text-[12px] text-subtle">{v.sku || '—'}</td>
+                          <td>{fa(v.qty)}</td>
+                          <td className="text-subtle">{v.total == null ? '—' : fa(v.total)}</td>
+                        </tr>
+                      ))}
+                    </Table>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* جابه‌جایی بین دو انبار */}
+          <div className="mt-4">
+            <h3 className="mb-2 text-[13px] font-semibold">جابه‌جایی موجودی بین انبارها</h3>
+            {manage ? (
+              <form onSubmit={sendTransfer} className="flex flex-wrap items-end gap-2 rounded-xl bg-white p-3 shadow-raised">
+                <label className="text-[12px]">از انبار
+                  <Select value={sel ?? ''} onChange={(e) => pickWarehouse(Number(e.target.value))} className="w-44">
+                    {(whs || []).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                  </Select></label>
+                <label className="text-[12px]">به انبار
+                  <Select value={tf.toId} onChange={(e) => setTf({ ...tf, toId: e.target.value })} className="w-44">
+                    <option value="">— انتخاب —</option>
+                    {others.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                  </Select></label>
+                <label className="text-[12px]">کالا/مدل (موجود در این انبار)
+                  <Select value={tf.item} onChange={(e) => setTf({ ...tf, item: e.target.value })} className="w-72">
+                    <option value="">— انتخاب —</option>
+                    {choices.map((c) => <option key={c.key} value={c.key}>{c.label} ({fa(c.qty)})</option>)}
+                  </Select></label>
+                <label className="text-[12px]">تعداد
+                  <Input type="number" min="1" value={tf.qty} onChange={(e) => setTf({ ...tf, qty: e.target.value })} className="w-24" /></label>
+                <label className="text-[12px]">توضیح
+                  <Input value={tf.note} onChange={(e) => setTf({ ...tf, note: e.target.value })} className="w-40" placeholder="اختیاری" /></label>
+                <button type="submit" className={btn.primary} disabled={busy || !others.length || !choices.length}>{busy ? '…' : 'ثبت جابه‌جایی'}</button>
+              </form>
+            ) : (
+              <p className="rounded-md bg-snow p-3 text-[12px] text-subtle">برای جابه‌جایی به نقش «انبار» یا مدیر کل نیاز دارید.</p>
+            )}
+            {!others.length && <p className="mt-2 text-[12px] text-subtle">برای جابه‌جایی حداقل یک انبار فعال دیگر لازم است.</p>}
+          </div>
+
+          {/* رویداد جابه‌جایی‌ها */}
+          <div className="mt-4">
+            <h3 className="mb-2 text-[13px] font-semibold">رویداد جابه‌جایی‌ها</h3>
+            {!transfers && <p role="status" className="text-muted">در حال بارگذاری…</p>}
+            {transfers && (
+              <Table head={['کالا', 'از', 'به', 'تعداد', 'توضیح', 'توسط', 'زمان']} empty={!transfers.length}>
+                {transfers.map((t) => (
+                  <tr key={t.id}>
+                    <td className="max-w-[200px]"><span className="block truncate font-medium">{t.product}{t.variantName ? ` — ${t.variantName}` : ''}</span></td>
+                    <td>{t.from}</td>
+                    <td>{t.to}</td>
+                    <td>{fa(t.qty)}</td>
+                    <td className="text-[12px] text-subtle">{t.note || '—'}</td>
+                    <td>{t.userId ? `#${t.userId}` : '—'}</td>
+                    <td className="whitespace-nowrap text-[12px] text-subtle">{fmtDT(t.createdAt)}</td>
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+export default function Inventory({ token, toast, onChanged, perms = [] }) {
   const [view, setView] = useState({ filter: 'all', sort: 'priority', q: '', page: 1 })
   const [qText, setQText] = useState('')
   const [data, setData] = useState(null)
@@ -200,6 +429,8 @@ export default function Inventory({ token, toast, onChanged }) {
           </Table>
         )}
       </div>
+
+      {can(perms, 'warehouse.read') && <Warehouses token={token} toast={toast} perms={perms} onChanged={refresh} />}
     </section>
   )
 }

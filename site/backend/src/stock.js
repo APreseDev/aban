@@ -1,4 +1,5 @@
 import { HttpError } from './http.js'
+import { applyWarehouseDelta, clearLedgerKey } from './warehouses.js'
 
 // موجودی عددی فقط برای محصول/مدلی پیگیری می‌شود که ستون stock آن خالی نیست (خالی = فقط «موجود/ناموجود»).
 // - محصول ساده: products.stock
@@ -49,6 +50,8 @@ export async function adjustStock(db, items, sign, meta = {}) {
       if (!vr || vr.stock == null) continue
       const next = vr.stock + sign * qty
       if (next < 0) throw new HttpError(409, soldOutMsg(`${p.name} — ${vr.name}`, vr.stock))
+      // کارت ۴.۹ — دفتر انبارها هم‌زمان و داخل همان تراکنش به‌روز می‌شود (موجودی کل = جمع انبارها)
+      await applyWarehouseDelta(db, { productId: pid, variantId: vid, delta: sign * qty, before: vr.stock })
       await db.prepare('UPDATE product_variants SET stock = ?, in_stock = ? WHERE id = ?').run(next, next > 0 ? 1 : 0, vid)
       const mv = await logStockMove(db, { productId: pid, variantId: vid, variantName: vr.name, from: vr.stock, to: next, reason, orderId, userId, note })
       if (mv) moved.push(mv)
@@ -58,6 +61,8 @@ export async function adjustStock(db, items, sign, meta = {}) {
     if (p.stock == null) continue
     const next = p.stock + sign * qty
     if (next < 0) throw new HttpError(409, soldOutMsg(p.name, p.stock))
+    // کارت ۴.۹ — کاهش به‌ترتیب sort انبارها مصرف می‌شود (قواعد تخصیص)؛ افزایش در انبار پیش‌فرض
+    await applyWarehouseDelta(db, { productId: pid, variantId: 0, delta: sign * qty, before: p.stock })
     await db.prepare('UPDATE products SET stock = ?, in_stock = ? WHERE id = ?').run(next, next > 0 ? 1 : 0, pid)
     const mv = await logStockMove(db, { productId: pid, from: p.stock, to: next, reason, orderId, userId, note })
     if (mv) moved.push(mv)
@@ -77,6 +82,9 @@ export async function setStockValue(db, productId, variantId, { stock, delta }, 
     if (!vr) throw new HttpError(404, 'مدل پیدا نشد.')
     const next = delta !== undefined ? (vr.stock ?? 0) + delta : stock
     if (next !== null && next < 0) throw new HttpError(400, 'موجودی نمی‌تواند منفی شود.', { stock: 'منفی' })
+    // کارت ۴.۹ — دفتر انبار: خاموش‌شدن پیگیری → پاک‌سازی ردیف‌ها؛ روشن/تغییر → هم‌ترازی و اعمال تفاضل
+    if (next === null) await clearLedgerKey(db, productId, vr.id)
+    else await applyWarehouseDelta(db, { productId, variantId: vr.id, delta: next - (vr.stock ?? 0), before: vr.stock ?? 0 })
     if (next === null) await db.prepare('UPDATE product_variants SET stock = NULL WHERE id = ?').run(vr.id)
     else await db.prepare('UPDATE product_variants SET stock = ?, in_stock = ? WHERE id = ?').run(next, next > 0 ? 1 : 0, vr.id)
     await logStockMove(db, { productId, variantId: vr.id, variantName: vr.name, from: vr.stock, to: next, reason: 'manual', userId, note: 'ویرایش دستی مدیر' })
@@ -85,6 +93,8 @@ export async function setStockValue(db, productId, variantId, { stock, delta }, 
   }
   const next = delta !== undefined ? (p.stock ?? 0) + delta : stock
   if (next !== null && next < 0) throw new HttpError(400, 'موجودی نمی‌تواند منفی شود.', { stock: 'منفی' })
+  if (next === null) await clearLedgerKey(db, productId, 0)
+  else await applyWarehouseDelta(db, { productId, variantId: 0, delta: next - (p.stock ?? 0), before: p.stock ?? 0 })
   if (next === null) await db.prepare('UPDATE products SET stock = NULL WHERE id = ?').run(productId)
   else await db.prepare('UPDATE products SET stock = ?, in_stock = ? WHERE id = ?').run(next, next > 0 ? 1 : 0, productId)
   await logStockMove(db, { productId, from: p.stock, to: next, reason: 'manual', userId, note: 'ویرایش دستی مدیر' })

@@ -39,6 +39,9 @@ export const PERMISSIONS = {
   'report.stats': ['sales', 'finance'],
   'report.inventory': ['warehouse'],
   'report.movements': ['warehouse'],
+  // انبارها (کارت ۴.۹): دیدن فهرست/موجودی/جابه‌جایی‌ها و مدیریت آن‌ها = فقط نقش انبار (و مدیر کل)
+  'warehouse.read': ['warehouse'],
+  'warehouse.manage': ['warehouse'],
   'notification.read': ['sales', 'support', 'finance'],
   // پشتیبانی
   'message.read': ['sales', 'support'],
@@ -83,7 +86,7 @@ export const PERMISSIONS = {
 /** مجوزهایی که مسیرِ HTTP ندارند و فقط روی داده اعمال می‌شوند (برای تست پوشش) */
 export const DATA_PERMISSIONS = new Set(['pii.customer'])
 
-/** «متد مسیر» → مجوزِ صریح. همهٔ ۷۹ مسیرِ /api/admin باید اینجا باشند (تست G1). */
+/** «متد مسیر» → مجوزِ صریح. همهٔ ۸۵ مسیرِ /api/admin باید اینجا باشند (تست G1). */
 export const ROUTE_PERMISSIONS = {
   // admin.js — محصولات، کاتالوگ، رسانه
   'POST /api/admin/products': 'product.write',
@@ -147,6 +150,13 @@ export const ROUTE_PERMISSIONS = {
   'GET /api/admin/dashboard': 'report.dashboard',
   'GET /api/admin/inventory': 'report.inventory',
   'GET /api/admin/stock-movements': 'report.movements',
+  // کارت ۴.۹ — مدیریت چند انبار
+  'GET /api/admin/warehouses': 'warehouse.read',
+  'GET /api/admin/warehouses/:id/stock': 'warehouse.read',
+  'GET /api/admin/warehouses/transfers': 'warehouse.read',
+  'POST /api/admin/warehouses': 'warehouse.manage',
+  'PATCH /api/admin/warehouses/:id': 'warehouse.manage',
+  'POST /api/admin/warehouses/transfers': 'warehouse.manage',
   // payments.js
   'GET /api/admin/orders/:id/payments': 'payment.read',
   'PATCH /api/admin/orders/:id/payment': 'payment.record',

@@ -1563,6 +1563,127 @@ test('inventory 4.2: stock movements record who/what/when for manual edit, order
   assert.equal((await call('GET', `/api/admin/stock-movements?variantId=${m.variants[0].id}`, { token: adm })).json.total, 2)
 })
 
+/* ==================== کارت ۴.۹ — مدیریت چند انبار ==================== */
+
+test('warehouses 4.9: per-warehouse ledger always equals total stock; transfers move without changing the total', async (t) => {
+  const { call, close, db, config } = await boot(); t.after(close)
+  const adm = await adminLogin(call)
+  const staff = await makeStaff(db, config)
+  const total = async (pid) => (await db.prepare('SELECT stock FROM products WHERE id = ?').get(pid)).stock
+  const ledger = async (pid, vid = 0) => (await db.prepare('SELECT COALESCE(SUM(qty),0) AS s FROM warehouse_stock WHERE product_id = ? AND variant_id = ?').get(pid, vid)).s
+
+  // مجوزها: خواندن/مدیریت انبارها فقط نقش «انبار» (و مدیر کل)؛ سایر نقش‌ها رد می‌شوند
+  assert.equal((await call('GET', '/api/admin/warehouses')).status, 401)
+  assert.equal((await call('GET', '/api/admin/warehouses', { token: staff.customer.token })).status, 403)
+  assert.equal((await call('GET', '/api/admin/warehouses', { token: staff.sales.token })).status, 403)
+  assert.equal((await call('GET', '/api/admin/warehouses', { token: staff.support.token })).status, 403)
+  assert.equal((await call('GET', '/api/admin/warehouses', { token: staff.warehouse.token })).status, 200)
+  assert.equal((await call('POST', '/api/admin/warehouses', { token: staff.sales.token, body: { name: 'انبار غیرمجاز' } })).status, 403)
+
+  // ساخت کالا: موجودی کل بلافاصله در انبار پیش‌فرض ثبت می‌شود (و دادهٔ قدیمیِ بدون ردیف هم ترمیم می‌شود)
+  const p = (await call('POST', '/api/admin/products', { token: adm, body: { name: 'کالای انباردار', slug: 'wh-1', category: 'faucets', price: 1000, stock: 10 } })).json
+  assert.equal(await total(p.id), 10)
+  assert.equal(await ledger(p.id), 10)
+  let list = (await call('GET', '/api/admin/warehouses', { token: adm })).json
+  assert.equal(list.length, 1)
+  assert.equal(list[0].isDefault, true); assert.equal(list[0].totalQty, 10); assert.equal(list[0].productCount, 1)
+
+  // ایجاد انبار دوم + اعتبارسنجی‌ها
+  const r2 = await call('POST', '/api/admin/warehouses', { token: adm, body: { name: 'انبار دوم', address: 'تبریز' } })
+  assert.equal(r2.status, 201)
+  const w2 = r2.json
+  assert.notEqual(w2.slug, list[0].slug)
+  assert.equal((await call('POST', '/api/admin/warehouses', { token: adm, body: { name: 'ا' } })).status, 400) // نام کوتاه
+  const w1 = list[0]
+
+  // جابه‌جایی ۴ عدد: موجودی کل و جمع دفتر هیچ‌کدام عوض نمی‌شوند
+  const tr = await call('POST', '/api/admin/warehouses/transfers', { token: adm, body: { fromId: w1.id, toId: w2.id, productId: p.id, qty: 4, note: 'برای شعبه' } })
+  assert.equal(tr.status, 200)
+  assert.equal(tr.json.sourceQty, 6); assert.equal(tr.json.destQty, 4)
+  assert.equal(await total(p.id), 10)
+  assert.equal(await ledger(p.id), 10)
+  list = (await call('GET', '/api/admin/warehouses', { token: adm })).json
+  assert.equal(list.find((w) => w.id === w1.id).totalQty, 6)
+  assert.equal(list.find((w) => w.id === w2.id).totalQty, 4)
+
+  // رویداد جابه‌جایی ثبت شده است
+  const ev = (await call('GET', '/api/admin/warehouses/transfers', { token: adm })).json
+  assert.equal(ev.length, 1); assert.equal(ev[0].qty, 4); assert.equal(ev[0].product, 'کالای انباردار')
+  assert.equal(ev[0].from, 'انبار مرکزی'); assert.equal(ev[0].to, 'انبار دوم')
+  assert.equal((await call(`GET`, `/api/admin/warehouses/transfers?productId=${p.id}`, { token: adm })).json.length, 1)
+
+  // بیش از موجودی مبدأ یا مبدأ=مقصد → رد می‌شود و هیچ چیزی تغییر نمی‌کند
+  assert.equal((await call('POST', '/api/admin/warehouses/transfers', { token: adm, body: { fromId: w2.id, toId: w1.id, productId: p.id, qty: 99 } })).status, 409)
+  assert.equal((await call('POST', '/api/admin/warehouses/transfers', { token: adm, body: { fromId: w1.id, toId: w1.id, productId: p.id, qty: 1 } })).status, 400)
+  assert.equal(await total(p.id), 10); assert.equal(await ledger(p.id), 10)
+
+  // سفارش: کسر از انباری که کالا دارد (قواعد تخصیص) و برابری کل/دفتر حفظ می‌شود
+  const o = (await call('POST', '/api/orders', { body: { customer, items: [{ productId: p.id, qty: 3 }] } })).json
+  assert.equal(await total(p.id), 7)
+  assert.equal(await ledger(p.id), 7)
+  list = (await call('GET', '/api/admin/warehouses', { token: adm })).json
+  assert.equal(list.find((w) => w.id === w1.id).totalQty, 3)
+  assert.equal(list.find((w) => w.id === w2.id).totalQty, 4)
+
+  // لغو سفارش → برگشت در انبار پیش‌فرض؛ برابری باز هم برقرار
+  assert.equal((await call('PATCH', `/api/admin/orders/${o.id}`, { token: adm, body: { status: 'cancelled' } })).status, 200)
+  assert.equal(await total(p.id), 10); assert.equal(await ledger(p.id), 10)
+
+  // ویرایش دستی موجودی (۱۰ → ۵): کاهش از انبارها مصرف می‌شود، جمع همیشه برابر می‌ماند
+  assert.equal((await call('PATCH', `/api/admin/products/${p.id}/stock`, { token: adm, body: { stock: 5 } })).status, 200)
+  assert.equal(await total(p.id), 5)
+  assert.equal(await ledger(p.id), 5)
+
+  // مدل‌ها هم در همان دفتر با شناسهٔ مدل جدا ثبت می‌شوند
+  const m = (await call('POST', '/api/admin/products', { token: adm, body: { name: 'چندمدل انباری', slug: 'wh-2', category: 'faucets', price: 1000, variants: [{ name: 'مدل A', price: 1000, stock: 6 }] } })).json
+  assert.equal(await ledger(m.id, m.variants[0].id), 6)
+
+  // جابه‌جایی مدل: جمع دفتر ثابت می‌ماند، نام مدل در پاسخ/رویداد/ممیزی می‌آید و در موجودی انبار دیده می‌شود
+  const mtr = await call('POST', '/api/admin/warehouses/transfers', { token: adm, body: { fromId: w1.id, toId: w2.id, productId: m.id, variantId: m.variants[0].id, qty: 2, note: 'مدل برای شعبه' } })
+  assert.equal(mtr.status, 200)
+  assert.equal(mtr.json.variantName, 'مدل A')
+  assert.equal(await ledger(m.id, m.variants[0].id), 6)
+  const mev = (await call(`GET`, `/api/admin/warehouses/transfers?productId=${m.id}`, { token: adm })).json
+  assert.equal(mev.length, 1); assert.equal(mev[0].variantName, 'مدل A')
+  const w2v = (await call(`GET`, `/api/admin/warehouses/${w2.id}/stock`, { token: adm })).json
+  assert.equal(w2v.variants.find((x) => x.variantId === m.variants[0].id).qty, 2)
+  const aud = (await call(`GET`, `/api/admin/audit?entity=warehouse&q=${encodeURIComponent('مدل')}`, { token: adm })).json
+  assert.ok(aud.some((a) => a.summary.includes('چندمدل انباری') && a.summary.includes('مدل A')), 'ممیزی جابه‌جایی باید نام کالا/مدل را داشته باشد')
+
+  // حفاظت از انبار پیش‌فرض و جابه‌جایی «پیش‌فرض»
+  assert.equal((await call('PATCH', `/api/admin/warehouses/${w1.id}`, { token: adm, body: { active: false } })).status, 400)
+  assert.equal((await call('PATCH', `/api/admin/warehouses/${w1.id}`, { token: adm, body: { isDefault: false } })).status, 400)
+  // اول انبار دوم را پیش‌فرض کن، بعد می‌توان اولی را غیرفعال کرد
+  assert.equal((await call('PATCH', `/api/admin/warehouses/${w2.id}`, { token: adm, body: { isDefault: true } })).status, 200)
+  assert.equal((await call('PATCH', `/api/admin/warehouses/${w1.id}`, { token: adm, body: { active: false } })).status, 200)
+  // انبار غیرفعال در جابه‌جایی پذیرفته نمی‌شود
+  assert.equal((await call('POST', '/api/admin/warehouses/transfers', { token: adm, body: { fromId: w2.id, toId: w1.id, productId: p.id, qty: 1 } })).status, 400)
+  // انبار غیرفعال نمی‌تواند پیش‌فرض شود؛ و پیش‌فرض نمی‌تواند هم‌زمان غیرفعال شود
+  const w3 = (await call('POST', '/api/admin/warehouses', { token: adm, body: { name: 'انبار سوم' } })).json
+  assert.equal((await call('PATCH', `/api/admin/warehouses/${w3.id}`, { token: adm, body: { active: false } })).status, 200)
+  assert.equal((await call('PATCH', `/api/admin/warehouses/${w3.id}`, { token: adm, body: { isDefault: true } })).status, 400)
+  assert.equal((await call('PATCH', `/api/admin/warehouses/${w2.id}`, { token: adm, body: { isDefault: true, active: false } })).status, 400)
+
+  // موجودی هر انبار (کالا و مدل‌ها، با جست‌وجو)
+  const st = (await call(`GET`, `/api/admin/warehouses/${w2.id}/stock`, { token: adm })).json
+  assert.equal(st.warehouse.id, w2.id)
+  const mine = st.items.find((i) => i.productId === p.id)
+  assert.equal(mine.qty, 4) // انبار دوم همان ۴ عدد جابه‌جایی‌شده را دارد
+  assert.equal(mine.total, 5) // و «موجودی کل» همچنان ۵ است
+  const s2 = (await call(`GET`, `/api/admin/warehouses/${w1.id}/stock?q=${encodeURIComponent('کالای انباردار')}`, { token: adm })).json
+  assert.equal(s2.items.length, 1); assert.ok(s2.items[0].qty >= 0)
+  assert.equal((await call('GET', `/api/admin/warehouses/${w2.id + 999}/stock`, { token: adm })).status, 404)
+
+  // خاموش کردن پیگیری عددی → ردیف‌های دفتر هم پاک می‌شوند (بدون دادهٔ یتیم)
+  await call('PATCH', `/api/admin/products/${p.id}/stock`, { token: adm, body: { stock: null } })
+  assert.equal(await ledger(p.id), 0)
+  assert.equal(await total(p.id), null)
+
+  // حذف محصولی که تاریخچهٔ جابه‌جایی دارد نباید با خطای FK متوقف شود (CASCADE)
+  assert.equal((await call('DELETE', `/api/admin/products/${m.id}`, { token: adm })).status, 204)
+  assert.equal((await call('GET', `/api/admin/warehouses/transfers?productId=${m.id}`, { token: adm })).json.length, 0)
+})
+
 /* ======================= کارت ۴.۱۰: موتور قیمت‌گذاری ارزی ======================= */
 
 test('pricing 4.10: preview is read-only and equals apply exactly (locks honored)', async (t) => {
@@ -1927,14 +2048,14 @@ async function makeStaff(db, config) {
   return out
 }
 
-test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۷۹×۶)', async (t) => {
+test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۸۵×۶)', async (t) => {
   const { call, close, db, config, routes } = await boot(); t.after(close)
   const staff = await makeStaff(db, config)
 
   // ۱) پوشش ثبت: هر مسیرِ ثبت‌شدهٔ /api/admin دقیقاً یک مجوزِ صریح دارد (مسیرِ بدون مجوز = خطا در همین تست)
   const registered = routes.filter((r) => r.path.startsWith('/api/admin')).map((r) => `${r.method} ${r.path}`).sort()
   const mapped = Object.keys(ROUTE_PERMISSIONS).sort()
-  assert.equal(registered.length, 79, `تعداد مسیرهای /api/admin باید ۷۹ باشد؛ الان ${registered.length} است`)
+  assert.equal(registered.length, 85, `تعداد مسیرهای /api/admin باید ۸۵ باشد؛ الان ${registered.length} است`)
   assert.deepEqual(mapped, registered, 'ROUTE_PERMISSIONS باید یک‌به‌یک با مسیرهای ثبت‌شده برابر باشد (نه کم، نه زیاد)')
   for (const [k, perm] of Object.entries(ROUTE_PERMISSIONS)) assert.ok(PERMISSIONS[perm], `مجوز ناشناخته برای ${k}: ${perm}`)
 

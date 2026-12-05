@@ -9,12 +9,19 @@ import { startAlertScheduler } from './alerts.js'
 import { loadProviders } from './providers/index.js'
 import { startRateScheduler } from './rate.js'
 import { startInstagramScheduler } from './instagram.js'
+import { syncWarehouseLedger } from './warehouses.js'
 
 try { process.loadEnvFile?.('.env') } catch { /* فایل .env اختیاری است */ }
 const config = loadConfig()
 const db = await openDb(config.databaseUrl, { poolMax: config.dbPoolMax, ssl: config.dbSsl })
 const providers = await loadProviders(config)
 const { server } = createApp({ db, config, providers })
+// کارت ۴.۹ — دفتر انبارها یک‌بار با موجودی مرجع هم‌تراز می‌شود (مثلاً پس از seed/import قدیمی)؛
+// خطا مانع بالا آمدن سرور نمی‌شود و در فراخوانی‌های بعدی دوباره تلاش می‌شود.
+try {
+  const r = await syncWarehouseLedger(db)
+  if (r.changed) console.log(`[warehouse] ledger synced: ${r.products} products, ${r.variants} variants`)
+} catch (e) { console.error('[warehouse] ledger sync failed:', e.message) }
 startAlertScheduler({ db, config, providers })
 server.listen(config.port, () => console.log(`API → http://localhost:${config.port}/api/health  (PostgreSQL)`))
 

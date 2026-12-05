@@ -5,6 +5,7 @@ import { v, normDigits } from '../validate.js'
 import { tx, isUnique } from '../db.js'
 import { normCode } from '../coupons.js'
 import { setOrderStatus, setStockValue, logStockMove } from '../stock.js'
+import { applyWarehouseDelta, clearLedgerKey, syncWarehouseLedger, listWarehouses, warehouseStock, createWarehouse, updateWarehouse, transferStock, listTransfers } from '../warehouses.js'
 import { getSettings, saveSettings } from '../settings.js'
 import { getInstagram, saveInstagram, refreshInstagram } from '../instagram.js'
 import { getRate, saveRateConfig, fetchRate, calcPrice, previewRate, listRateHistory, getRateHistory, rollbackRate } from '../rate.js'
@@ -124,10 +125,14 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     for (const id of existing) if (!keep.has(id)) {
       const b = before.get(id)
       await logStockMove(db, { productId: pid, variantId: id, variantName: b.name, from: b.stock, to: null, reason: 'manual', userId, note: 'مدل حذف شد' })
+      await clearLedgerKey(db, pid, id) // کارت ۴.۹ — ردیف دفتر انبار (بدون FK به مدل) باید دستی پاک شود
       await db.prepare('DELETE FROM product_variants WHERE id = ?').run(id)
     }
     for (const v of saved) {
       const b = before.get(v.id)
+      // کارت ۴.۹ — دفتر انبارها هم‌زمان با موجودی مدل به‌روز می‌شود
+      if (v.stock == null) await clearLedgerKey(db, pid, v.id)
+      else await applyWarehouseDelta(db, { productId: pid, variantId: v.id, delta: Number(v.stock) - Number(b?.stock ?? 0), before: Number(b?.stock ?? 0) })
       if (!b) await logStockMove(db, { productId: pid, variantId: v.id, variantName: v.name, from: null, to: v.stock, reason: 'manual', userId, note: 'مدل جدید' })
       else await logStockMove(db, { productId: pid, variantId: v.id, variantName: v.name, from: b.stock, to: v.stock, reason: 'manual', userId, note: 'ویرایش محصول' })
     }
@@ -149,6 +154,7 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     const id = Number((await db.prepare('INSERT INTO products (slug, name, category_id, brand_id, price, old_price, price_usd, old_price_usd, in_stock, short, specs, image, is_mock, images, description, sku, stock, price_locked, profit_percent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
       .run(p.slug, p.name, p.categoryId, await brandId(p.brand), p.price, p.oldPrice, p.priceUsd, p.oldPriceUsd, p.inStock ? 1 : 0, p.short, JSON.stringify(p.specs), p.image, p.isMock ? 1 : 0, JSON.stringify(p.images), p.description, p.sku, p.stock, !!p.priceLocked, p.profitPercent)).lastInsertRowid)
     await logStockMove(db, { productId: id, from: null, to: p.stock, reason: 'manual', userId: by.userId ?? null, note: 'محصول جدید' })
+    if (p.stock != null) await applyWarehouseDelta(db, { productId: id, variantId: 0, delta: Number(p.stock), before: 0 }) // کارت ۴.۹
     await saveVariants(id, p.variants, by)
     await syncSpecs(db, id, p.specs)
     return id
@@ -158,6 +164,9 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     await db.prepare('UPDATE products SET slug=?, name=?, category_id=?, brand_id=?, price=?, old_price=?, price_usd=?, old_price_usd=?, in_stock=?, short=?, specs=?, image=?, is_mock=?, images=?, description=?, sku=?, stock=?, price_locked=?, profit_percent=? WHERE id=?')
       .run(p.slug, p.name, p.categoryId, await brandId(p.brand), p.price, p.oldPrice, p.priceUsd, p.oldPriceUsd, p.inStock ? 1 : 0, p.short, JSON.stringify(p.specs), p.image, p.isMock ? 1 : 0, JSON.stringify(p.images), p.description, p.sku, p.stock, !!p.priceLocked, p.profitPercent, id)
     await logStockMove(db, { productId: id, from: before.stock, to: p.stock, reason: 'manual', userId: by.userId ?? null, note: 'ویرایش محصول' })
+    // کارت ۴.۹ — دفتر انبارها با موجودی جدید هم‌تراز می‌شود (خاموش‌شدن → پاک‌سازی ردیف‌ها)
+    if (p.stock == null && before.stock != null) await clearLedgerKey(db, id, 0)
+    else if (p.stock != null) await applyWarehouseDelta(db, { productId: id, variantId: 0, delta: Number(p.stock) - Number(before.stock ?? 0), before: Number(before.stock ?? 0) })
     // تاریخچه قیمت/قفل (کارت ۴.۱۰) — پیش از ذخیرهٔ مدل‌ها تا ترتیب شناسه‌ها درست بماند
     await logPriceMove({ entity: 'product', id, label: p.name, before, after: { price: p.price, old_price: p.oldPrice }, reason: 'manual', note: 'ویرایش محصول', priceUsd: p.priceUsd })
     if (!!before.price_locked !== !!p.priceLocked) await logPriceMove({ entity: 'product', id, label: p.name, before: { price: before.price, old_price: before.old_price }, after: { price: before.price, old_price: before.old_price }, reason: 'lock', note: p.priceLocked ? 'قفل قیمت دستی فعال شد' : 'قفل قیمت دستی برداشته شد', priceUsd: p.priceUsd })
@@ -774,4 +783,54 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
   r.get(A('/inventory'), needAdmin, (ctx) => getInventory(db, ctx.query))
   // تاریخچه تغییرات موجودی (کارت ۴.۲)؛ فقط مدیر. productId برای دیدن تاریخچهٔ یک کالا
   r.get(A('/stock-movements'), needAdmin, (ctx) => getStockMovements(db, ctx.query))
+
+  /* ---------- انبارها (کارت ۴.۹ — چند انبار) ---------- */
+  // فهرست انبارها با جمع موجودی؛ دفتر انبار قبل از نمایش با موجودیِ کل هم‌تراز می‌شود.
+  r.get(A('/warehouses'), needAdmin, () => listWarehouses(db))
+  // ایجاد انبار (بدون حذف؛ فقط غیرفعال‌کردن — دادهٔ موجودی هرگز از بین نمی‌رود)
+  r.post(A('/warehouses'), needAdmin, async (ctx) => {
+    const b = v.obj(ctx.body)
+    const name = v.str(b.name, 'name', { min: 2, max: 80, label: 'نام انبار' })
+    const address = v.optStr(b.address, 'address', { max: 200, label: 'نشانی' }) || ''
+    const sort = b.sort == null || b.sort === '' ? 0 : v.int(b.sort, 'sort', { min: 0, max: 9999, label: 'ترتیب' })
+    const w = await tx(db, () => createWarehouse(db, { name, address, sort }))
+    ctx.status = 201
+    ctx.audit = { entity: 'warehouse', entityId: w.id, summary: `ایجاد انبار «${w.name}»` }
+    return w
+  })
+  r.patch(A('/warehouses/:id'), needAdmin, async (ctx) => {
+    const id = v.int(ctx.params.id, 'id', { min: 1 })
+    const b = v.obj(ctx.body)
+    const patch = {}
+    if ('name' in b) patch.name = v.str(b.name, 'name', { min: 2, max: 80, label: 'نام انبار' })
+    if ('address' in b) patch.address = v.optStr(b.address, 'address', { max: 200, label: 'نشانی' }) ?? ''
+    if ('sort' in b) patch.sort = v.int(b.sort, 'sort', { min: 0, max: 9999, label: 'ترتیب' })
+    if ('active' in b) patch.active = v.bool(b.active)
+    if ('isDefault' in b) patch.isDefault = v.bool(b.isDefault)
+    if (!Object.keys(patch).length) throw new HttpError(400, 'چیزی برای تغییر ارسال نشده است.', { name: 'حداقل یک فیلد بفرستید' })
+    const w = await tx(db, () => updateWarehouse(db, id, patch))
+    ctx.audit = { entity: 'warehouse', entityId: id, summary: `ویرایش انبار «${w.name}»` }
+    return w
+  })
+  // موجودی هر انبار (q = جست‌وجوی نام/کد کالا)
+  r.get(A('/warehouses/:id/stock'), needAdmin, (ctx) =>
+    warehouseStock(db, v.int(ctx.params.id, 'id', { min: 1 }), String(ctx.query.q || '').trim().slice(0, 60)))
+  // جابه‌جایی موجودی بین دو انبار (جمع کل تغییر نمی‌کند؛ رویداد ثبت می‌شود)
+  r.post(A('/warehouses/transfers'), needAdmin, async (ctx) => {
+    const b = v.obj(ctx.body)
+    const fromId = v.int(b.fromId, 'fromId', { min: 1, label: 'انبار مبدأ' })
+    const toId = v.int(b.toId, 'toId', { min: 1, label: 'انبار مقصد' })
+    const productId = v.int(b.productId, 'productId', { min: 1, label: 'کالا' })
+    const variantId = b.variantId == null || b.variantId === '' ? 0 : v.int(b.variantId, 'variantId', { min: 0, label: 'مدل' })
+    const qty = v.int(b.qty, 'qty', { min: 1, max: 1_000_000, label: 'تعداد' })
+    const note = v.optStr(b.note, 'note', { max: 200, label: 'توضیح' }) || ''
+    const out = await tx(db, () => transferStock(db, { fromId, toId, productId, variantId, qty, note, userId: ctx.user.id }))
+    ctx.audit = { entity: 'warehouse', entityId: toId, summary: `جابه‌جایی ${qty} عدد «${out.product}${out.variantName ? ` — ${out.variantName}` : ''}»: ${out.from.name} ← ${out.to.name}` }
+    return out
+  })
+  // رویدادهای جابه‌جایی
+  r.get(A('/warehouses/transfers'), needAdmin, (ctx) => listTransfers(db, {
+    productId: ctx.query.productId == null || ctx.query.productId === '' ? null : v.int(ctx.query.productId, 'productId', { min: 1 }),
+    limit: ctx.query.limit,
+  }))
 }
