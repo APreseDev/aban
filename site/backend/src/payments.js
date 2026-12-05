@@ -2,6 +2,7 @@ import { HttpError } from './http.js'
 import { tx } from './db.js'
 import { getSettings } from './settings.js'
 import { fire, notifyOrderPaid } from './notify.js'
+import { logError } from './errors.js'
 
 // منطق پرداخت مستقل از نوع ارائه‌دهنده (فیک یا واقعی). فقط از رابط ثابت providers/* استفاده می‌کند.
 //
@@ -92,15 +93,27 @@ export async function verifyPayment({ db, config, providers }, authority, query 
     await db.prepare("UPDATE payments SET status = 'pending', verifying_at = NULL WHERE id = ? AND status = 'verifying'").run(row.id)
     throw new HttpError(502, 'بررسی پرداخت ممکن نشد؛ کمی بعد دوباره تلاش کنید.')
   }
+  // امنیت: پارامترهای برگشتیِ درگاه در query کاربر (مثل Status=OK) هرگز مدرک پرداخت نیستند؛
+  // نتیجه فقط از پاسخِ استعلامِ سمت سرور (gw.verify) گرفته می‌شود. اگر ارائه‌دهنده مبلغ را هم برگرداند،
+  // با مبلغِ رکورد دیتابیس مقایسه می‌شود؛ ناهمخوان یعنی پرداخت ثبت نمی‌شود و خطا ثبت می‌گردد.
   const ok = !!res?.ok
+  const gwAmount = res?.amount != null && Number.isFinite(Number(res.amount)) ? Number(res.amount) : null
+  const amountMismatch = ok && gwAmount != null && Math.round(gwAmount) !== Math.round(Number(claimed.amount))
+  if (amountMismatch) {
+    await logError(db, {
+      scope: 'payment', message: `مغایرت مبلغ درگاه: درگاه=${gwAmount} رکورد=${claimed.amount}`, method: 'POST', path: '/api/payments/verify',
+      userId: null, detail: { paymentId: claimed.id, orderId: claimed.order_id, provider: gw.p.name },
+    })
+  }
+  const verified = ok && !amountMismatch
   const data = JSON.stringify({ ...parse(claimed.provider_data), ...(res?.data || {}) })
   let newlyPaid = false
   await tx(db, async () => {
-    if (ok) {
+    if (verified) {
       await db.prepare("UPDATE payments SET status = 'paid', ref_id = ?, message = '', provider_data = ?, paid_at = now(), verifying_at = NULL WHERE id = ?").run(res.refId ? String(res.refId) : null, data, row.id)
       newlyPaid = (await db.prepare("UPDATE orders SET payment_status = 'paid', payment_ref = ?, paid_at = now() WHERE id = ? AND payment_status <> 'paid'").run(res.refId ? String(res.refId) : null, row.order_id)).changes > 0
     } else {
-      await db.prepare("UPDATE payments SET status = 'failed', message = ?, provider_data = ?, verifying_at = NULL WHERE id = ?").run(String(res?.message || 'پرداخت ناموفق بود.').slice(0, 300), data, row.id)
+      await db.prepare("UPDATE payments SET status = 'failed', message = ?, provider_data = ?, verifying_at = NULL WHERE id = ?").run(String(amountMismatch ? 'مغایرت مبلغ تراکنش با سفارش؛ پرداخت ثبت نشد.' : res?.message || 'پرداخت ناموفق بود.').slice(0, 300), data, row.id)
       // سفارشی که قبلاً با تلاش دیگری پرداخت شده، «ناموفق» نمی‌شود
       await db.prepare("UPDATE orders SET payment_status = 'failed' WHERE id = ? AND payment_status = 'pending'").run(row.order_id)
     }
