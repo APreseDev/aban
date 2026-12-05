@@ -91,7 +91,7 @@ function Checkout({ items, opts, payable, onDone }) {
       // پرداخت آنلاین/اقساطی: مستقیم به درگاه (در حالت آزمایشی: شبیه‌ساز) می‌رویم
       if (payment !== 'cash') {
         try {
-          const r = await api('/api/payments/start', { method: 'POST', token: token || undefined, timeout: 20000, body: { code: order.code, phone: digits(f.phone).replace(/[\s-]/g, ''), method: payment, months: payment === 'installment' ? months : undefined } })
+          const r = await api('/api/payments/start', { method: 'POST', token: token || undefined, timeout: 30000, body: { code: order.code, phone: digits(f.phone).replace(/[\s-]/g, ''), method: payment, months: payment === 'installment' ? months : undefined } })
           onDone(order, f, { redirecting: true }); window.location.assign(withBase(r.redirectUrl)); return
         } catch (x) { onDone(order, f, { payError: x.message }); return }
       }

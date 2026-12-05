@@ -34,9 +34,14 @@ export default function Pay() {
   const start = async (method) => {
     setBusy(true); setErr('')
     try {
-      const r = await api('/api/payments/start', { method: 'POST', token: token || undefined, timeout: 20000, body: { code, phone, method, months: method === 'installment' ? months : undefined } })
+      const r = await api('/api/payments/start', { method: 'POST', token: token || undefined, timeout: 30000, body: { code, phone, method, months: method === 'installment' ? months : undefined } })
       window.location.assign(withBase(r.redirectUrl))
-    } catch (e) { setErr(e.details?.months || e.message); setBusy(false) }
+    } catch (e) {
+      // خطای شبکه: نتیجه نامعلوم است — وضعیت واقعی سفارش دوباره از سرور پرسیده می‌شود
+      if (!e.status) { lookup(); setErr('ارتباط قطع شد؛ وضعیت پرداخت سفارش دوباره از سرور بررسی می‌شود.') }
+      else setErr(e.details?.months || e.message)
+      setBusy(false)
+    }
   }
   const payable = order && order.status !== 'cancelled' && order.paymentStatus !== 'paid'
   return (

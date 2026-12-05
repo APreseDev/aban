@@ -16,9 +16,17 @@ export default function PayReturn() {
   const [res, setRes] = useState(null)
   const [err, setErr] = useState('')
   const ran = useRef(false)
+  const retried = useRef(false)
   const run = () => {
     setErr('')
-    api('/api/payments/verify', { method: 'POST', timeout: 20000, body: { authority, query: Object.fromEntries(sp.entries()) } }).then(setRes).catch((e) => setErr(e.message))
+    api('/api/payments/verify', { method: 'POST', timeout: 30000, body: { authority, query: Object.fromEntries(sp.entries()) } }).then(setRes).catch((e) => {
+      if (!e.status && !retried.current) {
+        // خطای شبکه: نتیجه نامعلوم است — یک بار دیگر بعد از چند ثانیه از سرور پرسیده می‌شود
+        retried.current = true
+        setErr('ارتباط قطع شد؛ نتیجه دوباره بررسی می‌شود…')
+        setTimeout(run, 3000)
+      } else setErr(e.message)
+    })
   }
   useEffect(() => { if (ran.current) return; ran.current = true; if (!authority) { setErr('شناسهٔ تراکنش نامعتبر است.'); return } run() }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const last = readLast()
