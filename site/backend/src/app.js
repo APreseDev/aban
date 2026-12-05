@@ -42,11 +42,15 @@ const cacheKeyOf = (url) => {
 export function createApp({ db, config, providers }) {
   const router = createRouter()
 
+  // .auth: این هندلرها (گارد ورود) در مرحلهٔ pre و «پیش از» limiterها اجرا می‌شوند تا درخواستِ
+  // بدون احراز هویت، سهمیهٔ limiterِ IP را مصرف نکند.
   const needUser = (ctx) => { if (!ctx.user) throw new HttpError(401, 'ابتدا وارد شوید.') }
+  needUser.auth = true
   const needAdmin = (ctx) => {
     needUser(ctx)
     if (ctx.user.role !== 'admin') throw new HttpError(403, 'دسترسی مجاز نیست.')
   }
+  needAdmin.auth = true
   registerCatalog(router, { db, config })
   registerPublic(router, { db, config, needUser, providers })
   registerAuthOtp(router, { db, config, needUser, providers })
@@ -154,11 +158,14 @@ export function createApp({ db, config, providers }) {
         const perm = routePermission(req.method, route.path)
         if (!perm || !can(ctx.user, perm)) throw new HttpError(403, FORBIDDEN)
       }
+      // مرحلهٔ pre: گاردهای ورود، سپس limiterها — هر دو پیش از خواندن بدنه تا درخواست‌های ردشده بدنه نخوانند
+      for (const h of route.handlers) if (h.auth) h(ctx)
+      for (const h of route.handlers) if (h.pre) h(ctx)
       if (route.raw) { if (route.raw !== 'material') needAdmin(ctx); ctx.rawBody = await readRaw(req, route.raw === 'doc' ? config.docUploadLimit : config.uploadLimit) }
       else if (['POST', 'PUT', 'PATCH'].includes(req.method)) ctx.body = await readBody(req, config.bodyLimit)
       const ver = version // نسخه‌ای که این پاسخ بر اساس آن ساخته می‌شود (اگر وسط کار تغییر کند، کش نمی‌شود)
       let out
-      for (const h of route.handlers) out = await h(ctx)
+      for (const h of route.handlers) if (!h.pre && !h.auth) out = await h(ctx)
       // کارت ۴.۵ — ثبت تغییرات: هر درخواست نوشتنیِ موفقِ /api/admin (ایجاد/ویرایش/حذف) ثبت می‌شود.
       // فقط «چه کسی / چه عملی / کِی» + شرح کوتاهِ بدون PII ذخیره می‌شود؛ بدنهٔ درخواست ذخیره نمی‌شود.
       // درخواستِ ناموفق (4xx/5xx) ثبت نمی‌شود چون تغییری رخ نداده است.

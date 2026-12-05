@@ -60,7 +60,8 @@ export function limiter({ windowMs, max }, name) {
   const hits = new Map()
   const t = setInterval(() => { const now = Date.now(); for (const [k, v] of hits) if (v.reset <= now) hits.delete(k) }, 60_000)
   t.unref()
-  return (ctx, who) => {
+  // pre: در app.js پیش از خواندن بدنهٔ درخواست اجرا می‌شود تا درخواست‌های ردشده بدنه را نخوانند
+  const limit = (ctx, who) => {
     const key = `${name}:${who ?? ctx.ip}`
     const now = Date.now()
     let h = hits.get(key)
@@ -70,4 +71,6 @@ export function limiter({ windowMs, max }, name) {
       throw new HttpError(429, 'تعداد درخواست‌ها زیاد است؛ کمی بعد دوباره تلاش کنید.')
     }
   }
+  limit.pre = true
+  return limit
 }
