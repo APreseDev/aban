@@ -20,6 +20,7 @@ const AdminApp = lazy(() => import('./admin/AdminApp.jsx'))
 import Auth from './pages/Auth.jsx'
 import Account from './pages/Account.jsx'
 import TrackOrder from './pages/TrackOrder.jsx'
+import Unsubscribe from './pages/Unsubscribe.jsx'
 import Pay from './pages/Pay.jsx'
 import PayFake from './pages/PayFake.jsx'
 import PayReturn from './pages/PayReturn.jsx'
@@ -69,6 +70,7 @@ const routes = [
   ['/register/', () => <Auth mode="register" />, 'ثبت‌نام'],
   ['/account/', () => <Account />, 'حساب کاربری'],
   ['/track-order/', () => <TrackOrder />, 'پیگیری سفارش'],
+  ['/unsubscribe/', () => <Unsubscribe />, 'لغو عضویت پیام‌های تبلیغاتی'],
   ['/login/otp/', () => <OtpAuth mode="login" />, 'ورود با پیامک'],
   ['/forgot/', () => <OtpAuth mode="reset" />, 'فراموشی رمز'],
   ['/compare/', () => <Compare />, 'مقایسه محصولات'],
@@ -90,7 +92,7 @@ const routes = [
   ['/product-category/:parent/:child/', (p) => <Category {...p} />, null, true],
   ['/product/:slug/', (p) => <Product key={p.slug} {...p} />, null, true],
 ]
-const PRIVATE = new Set(['/cart/', '/login/', '/register/', '/account/', '/track-order/', '/wishlist/', '/login/otp/', '/forgot/', '/returns/', '/partner/', '/materials/', '/rfq/', '/warranty/', '/service/', '/compare/', '/pay/', '/pay/fake/', '/pay/dana-fake/', '/pay/return/', '/invoice/', '/proforma/'])
+const PRIVATE = new Set(['/cart/', '/login/', '/register/', '/account/', '/track-order/', '/wishlist/', '/login/otp/', '/forgot/', '/returns/', '/partner/', '/materials/', '/rfq/', '/warranty/', '/service/', '/compare/', '/pay/', '/pay/fake/', '/pay/dana-fake/', '/pay/return/', '/invoice/', '/proforma/', '/unsubscribe/'])
 
 function ErrorScreen() {
   const { retry } = useData()

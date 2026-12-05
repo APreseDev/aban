@@ -119,8 +119,8 @@ export function createApp({ db, config, providers }) {
       const bearer = /^Bearer (.+)$/.exec(req.headers.authorization || '')
       if (bearer) {
         const p = verifyToken(bearer[1], config.secret)
-        const u = p ? await db.prepare('SELECT id, phone, name, role, staff_role, password_hash, phone_verified_at, segment, partner_status FROM users WHERE id = ?').get(p.sub) : null
-        if (u && p.pv === pwStamp(u.password_hash)) ctx.user = { id: u.id, phone: u.phone, name: u.name, role: u.role, staff_role: u.staff_role, phone_verified_at: u.phone_verified_at, segment: u.segment, partner_status: u.partner_status }
+        const u = p ? await db.prepare('SELECT id, phone, name, role, staff_role, password_hash, phone_verified_at, segment, partner_status, marketing_consent FROM users WHERE id = ?').get(p.sub) : null
+        if (u && p.pv === pwStamp(u.password_hash)) ctx.user = { id: u.id, phone: u.phone, name: u.name, role: u.role, staff_role: u.staff_role, phone_verified_at: u.phone_verified_at, segment: u.segment, partner_status: u.partner_status, marketing_consent: u.marketing_consent }
       }
       // کارت ۴.۴ — سطح دسترسی: هر مسیر /api/admin باید مجوزِ صریخ در permissions.js داشته باشد
       // (مسیرِ بدون مجوز یا نقشِ بدون مجوز → 403)؛ نبودِ ورودی در همان تست پوشش G1 خطا می‌گیرد.

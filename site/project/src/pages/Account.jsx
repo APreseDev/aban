@@ -268,6 +268,29 @@ function Points() {
   )
 }
 
+// کارت ۶.۴ — رضایت پیام‌های تبلیغاتی: خاموش = هیچ پیام تبلیغاتی‌ای ارسال نمی‌شود
+function MarketingConsent() {
+  const { token, user } = useAuth()
+  const [on, setOn] = useState(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { api('/api/auth/me', { token }).then((u) => setOn(!!u.marketingConsent)).catch(() => setOn(null)) }, [token])
+  const toggle = async () => {
+    setBusy(true)
+    try { setOn((await api('/api/auth/marketing', { method: 'PATCH', token, body: { consent: !on } })).consent) } catch { /* خطا نادیده */ }
+    setBusy(false)
+  }
+  if (user.role === 'admin' || on === null) return null
+  return (
+    <div className={card}>
+      <h2 className="mb-2 border-s-4 border-ink ps-2 text-[15px] font-semibold">پیام‌های تبلیغاتی</h2>
+      <p className="mb-3 text-[13px] text-muted">با روشن‌کردن، اجازهٔ دریافت پیامک و ایمیل تبلیغاتی فروشگاه را می‌دهید؛ هر پیام پیوند لغو عضویت دارد.</p>
+      <label className="flex cursor-pointer items-center gap-2 text-[14px]">
+        <input type="checkbox" checked={!!on} disabled={busy} onChange={toggle} />دریافت پیام‌های تبلیغاتی
+      </label>
+    </div>
+  )
+}
+
 export default function Account() {
   const { user, checking, logout } = useAuth()
   const { navigate } = useRouter()
@@ -277,7 +300,7 @@ export default function Account() {
     <>
       <PageTitle sub={`${user.name}، خوش آمدید.`}>حساب کاربری</PageTitle>
       <Container className="grid items-start gap-4 pb-8 md:grid-cols-2">
-        <div className="space-y-4"><Profile /><Password />
+        <div className="space-y-4"><Profile /><Password /><MarketingConsent />
           <div className="flex flex-wrap gap-2">{user.role === 'admin' && <Button to="/admin/" variant="brand">پنل مدیریت</Button>}<Button variant="outline" onClick={() => { logout(); navigate('/') }}>خروج از حساب</Button></div>
         </div>
         <div className="space-y-4"><Orders /><Support /><Points /></div>

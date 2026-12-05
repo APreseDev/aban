@@ -2048,14 +2048,14 @@ async function makeStaff(db, config) {
   return out
 }
 
-test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۹۳×۶)', async (t) => {
+test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۹۶×۶)', async (t) => {
   const { call, close, db, config, routes } = await boot(); t.after(close)
   const staff = await makeStaff(db, config)
 
   // ۱) پوشش ثبت: هر مسیرِ ثبت‌شدهٔ /api/admin دقیقاً یک مجوزِ صریح دارد (مسیرِ بدون مجوز = خطا در همین تست)
   const registered = routes.filter((r) => r.path.startsWith('/api/admin')).map((r) => `${r.method} ${r.path}`).sort()
   const mapped = Object.keys(ROUTE_PERMISSIONS).sort()
-  assert.equal(registered.length, 93, `تعداد مسیرهای /api/admin باید ۹۳ باشد؛ الان ${registered.length} است`)
+  assert.equal(registered.length, 96, `تعداد مسیرهای /api/admin باید ۹۶ باشد؛ الان ${registered.length} است`)
   assert.deepEqual(mapped, registered, 'ROUTE_PERMISSIONS باید یک‌به‌یک با مسیرهای ثبت‌شده برابر باشد (نه کم، نه زیاد)')
   for (const [k, perm] of Object.entries(ROUTE_PERMISSIONS)) assert.ok(PERMISSIONS[perm], `مجوز ناشناخته برای ${k}: ${perm}`)
 
@@ -2850,4 +2850,49 @@ test('G15: کمپین و فروش ویژه (۶.۳) — CRUD، پنجرهٔ زم�
   await call('POST', '/api/admin/campaigns', { token: admin, body: { title: 'منقضی', discountPercent: 80, endsAt: '2020-01-01T00:00:00Z', active: 1 } })
   const o4 = (await call('POST', '/api/orders', { body: { customer, items: [{ productId: p.id, qty: 1 }] } })).json
   assert.equal(o4.subtotal, cp(p.price, 25), 'کمپین منقضی بی‌اثر است')
+})
+
+// گام ۱۶ (کارت ۶.۴) — پیامک/ایمیل تبلیغاتی: رضایت، گروه‌بندی، قالب، لغو عضویت، ثبت نتیجه
+test('G16: پیام تبلیغاتی (۶.۴) — رضایت اجباری، گروه‌بندی، لغو عضویت، ثبت نتیجه', async (t) => {
+  const { call, close, db, config } = await boot(); t.after(close)
+  const admin = await adminLogin(call)
+
+  // ۱) سوییچ خاموش = هیچ ارسالی ممکن نیست (حتی با رضایت)
+  const u = await call('POST', '/api/auth/register', { body: { name: 'رضایت‌دار', phone: '09362220000', password: 'Secret1234' } })
+  assert.equal((await call('POST', '/api/admin/marketing/sends', { token: admin, body: { subject: 'عنوان', body: 'سلام {{name}}', channels: 'sms', audience: 'all' } })).status, 409)
+
+  // ۲) رضایت: پیش‌فرض خاموش؛ روشن‌کردن با خود کاربر؛ اعتبارسنجی
+  assert.equal((await db.prepare('SELECT marketing_consent FROM users WHERE id = ?').get(u.json.user.id)).marketing_consent, 0)
+  assert.equal((await call('PATCH', '/api/auth/marketing', { token: u.json.token, body: { consent: true } })).status, 200)
+  assert.equal((await db.prepare('SELECT marketing_consent FROM users WHERE id = ?').get(u.json.user.id)).marketing_consent, 1)
+
+  // ۳) گروه‌بندی: کاربر بدون سفارش در «buyers» نمی‌آید؛ در «all» و «newcomers» هست
+  await call('PUT', '/api/admin/settings', { token: admin, body: { marketingEnabled: true } })
+  const noSms = (await call('POST', '/api/admin/marketing/sends', { token: admin, body: { subject: 'خالی', body: 'بدون گیرنده', channels: 'email', audience: 'all' } })).json
+  assert.equal(noSms.total, 0, 'کاربر بدون ایمیل به ارسال ایمیلی نمی‌رود')
+  const s1 = (await call('POST', '/api/admin/marketing/sends', { token: admin, body: { subject: 'خوش‌آمد', body: 'سلام {{name}} عزیز؛ {{site}}', channels: 'sms', audience: 'all' } })).json
+  assert.equal(s1.total, 1); assert.equal(s1.sent, 1); assert.equal(s1.failed, 0)
+  const s2 = (await call('POST', '/api/admin/marketing/sends', { token: admin, body: { subject: 'خریداران', body: 'ویژهٔ خریداران', channels: 'sms', audience: 'buyers' } })).json
+  assert.equal(s2.total, 0, 'کاربر بدون سفارش در گروه خریداران نیست')
+
+  // ۴) متن رندرشده + ثبت نتیجه: قالب با نام و نام فروشگاه پر شده و پیوند لغو عضویت توکن دارد
+  const log = (await db.prepare("SELECT body, kind, recipient, status FROM notifications WHERE kind = ? ORDER BY id DESC LIMIT 1").get(`marketing-${s1.id}`))
+  assert.equal(log.status, 'sent'); assert.equal(log.recipient, '09362220000')
+  assert.match(log.body, /رضایت‌دار/)
+  const token = (await db.prepare('SELECT unsubscribe_token FROM users WHERE id = ?').get(u.json.user.id)).unsubscribe_token
+  assert.ok(token, 'توکن لغو عضویت ساخته شده')
+  const detail = (await call('GET', `/api/admin/marketing/sends/${s1.id}`, { token: admin })).json
+  assert.equal(detail.recipients.length, 1)
+  assert.equal((await call('GET', '/api/admin/marketing/sends', { token: admin })).json.items.length >= 2, true)
+
+  // ۵) لغو عضویت با پیوند یکتا بدون ورود → رضایت صفر و دیگر در گیرندگان نیست؛ توکن غلط هم 200 بی‌اثر
+  assert.equal((await call('GET', `/api/unsubscribe?token=${token}`)).json.ok, true)
+  assert.equal((await db.prepare('SELECT marketing_consent FROM users WHERE id = ?').get(u.json.user.id)).marketing_consent, 0)
+  assert.equal((await call('GET', '/api/unsubscribe?token=not-a-token')).json.ok, true)
+  const s3 = (await call('POST', '/api/admin/marketing/sends', { token: admin, body: { subject: 'بعد از لغو', body: 'نباید برسد', channels: 'sms', audience: 'all' } })).json
+  assert.equal(s3.total, 0, 'کاربرِ لغوشده دیگر گیرنده نیست')
+
+  // ۶) اعتبارسنجی: کانال و گروه نامعتبر → ۴۰۰
+  assert.equal((await call('POST', '/api/admin/marketing/sends', { token: admin, body: { subject: 'x', body: 'متن', channels: 'fax', audience: 'all' } })).status, 400)
+  assert.equal((await call('POST', '/api/admin/marketing/sends', { token: admin, body: { subject: 'x', body: 'متن', channels: 'sms', audience: 'vip' } })).status, 400)
 })

@@ -105,7 +105,7 @@ export function registerPublic(r, { db, config, needUser, providers }) {
   })
 
   /* ---------- حساب کاربری ---------- */
-  const publicUser = (u) => ({ id: u.id, name: u.name, phone: u.phone, role: u.role, staffRole: u.staff_role ?? null, perms: permsFor(u), phoneVerified: !!u.phone_verified_at, segment: u.segment || 'retail', partnerStatus: u.partner_status || 'none' })
+  const publicUser = (u) => ({ id: u.id, name: u.name, phone: u.phone, role: u.role, staffRole: u.staff_role ?? null, perms: permsFor(u), phoneVerified: !!u.phone_verified_at, segment: u.segment || 'retail', partnerStatus: u.partner_status || 'none', marketingConsent: !!u.marketing_consent })
   const session = (u) => ({ token: signToken({ sub: u.id, role: u.role, pv: pwStamp(u.password_hash) }, config.secret, config.tokenTtlSec), user: publicUser(u) })
 
   r.post('/api/auth/register', authLimit, async (ctx) => {
@@ -165,6 +165,19 @@ export function registerPublic(r, { db, config, needUser, providers }) {
     const [balance, rules] = [await loyalty.balanceFor(db, user.id), await loyalty.rulesFor(db)]
     const transactions = await db.prepare(`SELECT id, order_id AS "orderId", delta, reason, note, created_at AS "createdAt", expires_at AS "expiresAt" FROM point_transactions WHERE user_id = ? ORDER BY id DESC LIMIT 100`).all(user.id)
     return { balance, ...rules, transactions }
+  })
+
+  // کارت ۶.۴ — رضایت پیام‌های تبلیغاتی: خاموش = هیچ پیام تبلیغاتی‌ای به کاربر نمی‌رود
+  r.patch('/api/auth/marketing', needUser, async (ctx) => {
+    const consent = v.bool(v.obj(ctx.body).consent)
+    await db.prepare('UPDATE users SET marketing_consent = ? WHERE id = ?').run(consent ? 1 : 0, ctx.user.id)
+    return { consent }
+  })
+  // لغو عضویت با پیوند یکتا (بدون نیاز به ورود)؛ پاسخ همیشه یکسان است تا وجود حساب لو نرود
+  r.get('/api/unsubscribe', async ({ query }) => {
+    const token = String(query.token || '').trim()
+    if (token) await db.prepare('UPDATE users SET marketing_consent = 0 WHERE unsubscribe_token = ?').run(token)
+    return { ok: true }
   })
 
   /* ---------- سفارش ---------- */

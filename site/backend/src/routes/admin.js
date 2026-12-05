@@ -16,6 +16,7 @@ import { PRODUCT_SELECT, variantsFor, serializeProduct, serializeOrder, serializ
 import { can, canTransition, projectOrder, projectUser, maskContact, ROLES, FORBIDDEN } from '../permissions.js'
 import { syncSpecs } from '../search.js'
 import { fire, notifyOrderStatus } from '../notify.js'
+import { sendCampaign, parseSendBody } from '../marketing.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -615,6 +616,21 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
   r.del(A('/campaigns/:id'), needAdmin, async (ctx) => {
     if (!(await db.prepare('DELETE FROM campaigns WHERE id = ?').run(v.int(ctx.params.id, 'id', { min: 1 }))).changes) throw new HttpError(404, 'کمپین پیدا نشد.')
     ctx.status = 204
+  })
+
+  // کارت ۶.۴ — پیامک/ایمیل تبلیغاتی: ارسال فقط با رضایت گیرنده و سوییچ تنظیمات؛ ثبت نتیجهٔ تک‌تک گیرنده‌ها
+  r.get(A('/marketing/sends'), needAdmin, async () => ({
+    items: await db.prepare(`SELECT id, subject, channels, audience, total, sent, failed, created_at AS "createdAt" FROM marketing_sends ORDER BY id DESC LIMIT 100`).all(),
+  }))
+  r.post(A('/marketing/sends'), needAdmin, async (ctx) => {
+    const parsed = await parseSendBody(db, ctx.body)
+    return sendCampaign({ db, config, providers }, { ...parsed, createdBy: ctx.user.id })
+  })
+  r.get(A('/marketing/sends/:id'), needAdmin, async (ctx) => {
+    const id = v.int(ctx.params.id, 'id', { min: 1 })
+    const send = await db.prepare(`SELECT id, subject, body, channels, audience, total, sent, failed, created_at AS "createdAt" FROM marketing_sends WHERE id = ?`).get(id)
+    if (!send) throw new HttpError(404, 'ارسال پیدا نشد.')
+    return { ...send, recipients: await db.prepare(`SELECT channel, recipient, subject, body, status, error, created_at AS "createdAt" FROM notifications WHERE kind = ? ORDER BY id DESC LIMIT 500`).all(`marketing-${id}`) }
   })
 
   /* ---------- بنرها ---------- */
