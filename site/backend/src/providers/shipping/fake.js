@@ -2,8 +2,8 @@
 //
 // ⚠️ این ارائه‌دهنده آزمایشی است (test: true) و هرگز به‌عنوان اتصال واقعی به پست/تیپاکس/باربری
 // معرفی نمی‌شود. قیمت‌ها از «هزینهٔ پایهٔ» تنظیمات فروشگاه ضرب در ضریب روش و ناحیه ساخته می‌شوند؛
-// هیچ تماسی با سرویس بیرونی نمی‌گیرد و وضعیت مرسوله تولید نمی‌کند.
-// اتصال واقعی: فایلی به همین رابط (quote) بسازید و SHIPPING_PROVIDER را روی نام آن بگذارید.
+// هیچ تماسی با سرویس بیرونی نمی‌گیرد. «رهگیری» هم صرفاً یک سناریوی نمایشی روی زمانِ ارسال است.
+// اتصال واقعی: فایلی به همین رابط (quote و track) بسازید و SHIPPING_PROVIDER را روی نام آن بگذارید.
 const METHODS = {
   post: { label: 'پست پیشتاز', factor: 1, eta: '۳ تا ۶ روز کاری' },
   tipax: { label: 'تیپاکس', factor: 1.7, eta: '۱ تا ۳ روز کاری' },
@@ -28,5 +28,15 @@ export default {
       eta: m.eta,
       available: true,
     }))
+  },
+  // کارت ۴.۸ — «رهگیری» نمایشی: رویدادها از روی زمانِ ارسالِ ثبت‌شده در ساخته می‌شوند؛
+  // هیچ تماسی با سرویس بیرونی نیست و کلاینت با test=true می‌فهمد داده واقعی نیست.
+  async track({ code, status = 'shipped', shippedAt = '' } = {}) {
+    const base = shippedAt && !Number.isNaN(Date.parse(shippedAt)) ? new Date(shippedAt) : new Date()
+    const at = (min) => new Date(base.getTime() + min * 60000).toISOString()
+    const events = [{ title: 'پذیرش مرسوله در مبدأ', at: at(0) }, { title: 'خروج مرسوله از مبدا', at: at(180) }]
+    if (status === 'delivered') events.push({ title: 'تحویل به گیرنده', at: at(2880) })
+    else events.push({ title: 'در حال جابه‌جایی به مقصد', at: at(1440) })
+    return { code, events }
   },
 }

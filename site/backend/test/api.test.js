@@ -12,7 +12,7 @@ import { ROUTE_PERMISSIONS, PERMISSIONS, ROLES, can, permsFor, canTransition, ma
 import { runAlerts, runCartReminders } from '../src/alerts.js'
 import { flushNotifications } from '../src/notify.js'
 import { loadProviders } from '../src/providers/index.js'
-import { quoteShipping, shippingCostFor, SHIP_METHODS, SHIP_LABELS } from '../src/shipping.js'
+import { quoteShipping, shippingCostFor, trackShipment, SHIP_METHODS, SHIP_LABELS } from '../src/shipping.js'
 
 try { process.loadEnvFile?.('.env') } catch { /* .env اختیاری است */ }
 const TEST_DB_URL = process.env.TEST_DATABASE_URL
@@ -2402,5 +2402,84 @@ test('shipping 4.7: پیش‌نمایش نرخ، ارائه‌دهندهٔ قا�
   // حالت واقعی سالم: هیچ بازگشتی در کار نیست
   const ok = await quoteShipping({ db, providers }, { subtotal: 1_000_000, shipMethod: 'post' })
   assert.equal(ok.fallback, false)
+})
+
+test('tracking 4.8: ثبت کد رهگیری، زمان ارسال، روند سفارش و رهگیریِ صادقانه در برابر خرابی سرویس', async (t) => {
+  const { call, close, db, config, providers } = await boot(); t.after(close)
+  const staff = await makeStaff(db, config)
+  const patch = (tok, id, body) => call('PATCH', `/api/admin/orders/${id}`, { token: tok, body })
+
+  const p = await db.prepare("SELECT id FROM products WHERE slug = 'mock-faucet-black'").get()
+  const created = await call('POST', '/api/orders', { body: { customer, items: [{ productId: p.id, qty: 1 }] } })
+  assert.equal(created.status, 201, JSON.stringify(created.json))
+  const { id, code } = created.json
+
+  // ۱) پیش از ارسال، کد رهگیری قابل ثبت نیست (رهگیریِ دروغین ممنوع) و ورودی خراب رد می‌شود
+  assert.equal((await patch(staff.sales.token, id, { trackingCode: 'PG-123456789' })).status, 409)
+  assert.equal((await patch(staff.sales.token, id, { trackingCode: 'bad code' })).status, 400, 'کد باید فقط حروف/عدد/خط تیره باشد')
+  assert.equal((await patch(staff.sales.token, id, { trackingCode: 'ab' })).status, 400, 'کد باید حداقل ۴ نویسه باشد')
+  assert.equal((await patch(staff.sales.token, id, {})).status, 400, 'بدون وضعیت و بدون کد، چیزی برای تغییر نیست')
+
+  // ۲) گذار وضعیت مثل قبل سالم است و «زمان ارسال» فقط با نخستین گذار به shipped ثبت می‌شود
+  assert.equal((await patch(staff.sales.token, id, { status: 'confirmed' })).status, 200)
+  const sh = await patch(staff.warehouse.token, id, { status: 'shipped' })
+  assert.equal(sh.status, 200, JSON.stringify(sh.json))
+  assert.ok(sh.json.shippedAt, 'با گذار به «ارسال شده» باید shippedAt ثبت شود')
+  const again = await patch(staff.super_admin.token, id, { status: 'shipped' })
+  assert.equal(again.status, 200, 'تکرارِ همان وضعیت نباید خطا بدهد')
+  assert.equal(again.json.shippedAt, sh.json.shippedAt, 'زمان ارسال نباید با تکرار تغییر کند')
+
+  // ۳) ثبت کد رهگیری (بدون تغییر وضعیت) + ثبت در تاریخچهٔ تغییرات بدون PII
+  const tr = await patch(staff.warehouse.token, id, { trackingCode: 'PG-123456789' })
+  assert.equal(tr.status, 200, JSON.stringify(tr.json))
+  assert.equal(tr.json.trackingCode, 'PG-123456789')
+  assert.equal(tr.json.trackingProvider, 'fake', 'نام ارائه‌دهندهٔ ارسال در سفارش می‌ماند')
+  assert.equal(tr.json.shippedAt, sh.json.shippedAt)
+  assert.ok(Number((await db.prepare("SELECT COUNT(*) n FROM audit_log WHERE summary LIKE '%کد رهگیری%'").get()).n) >= 1, 'ثبت کد رهگیری باید در audit_log بیفتد')
+
+  // ۴) مشتری/مهمان هم کد رهگیری و زمان ارسال را در پیگیری می‌بیند + رویدادهای ارائه‌دهنده با برچسب صادق
+  const tracked = await call('GET', `/api/orders/track?code=${code}&phone=${customer.phone}`)
+  assert.equal(tracked.status, 200, JSON.stringify(tracked.json))
+  assert.equal(tracked.json.status, 'shipped')
+  assert.equal(tracked.json.trackingCode, 'PG-123456789')
+  assert.ok(tracked.json.shippedAt)
+  assert.equal(tracked.json.tracking.provider.name, 'fake')
+  assert.equal(tracked.json.tracking.provider.test, true, 'باید صادقانه اعلام شود داده آزمایشی است')
+  assert.equal(tracked.json.tracking.unavailable, false)
+  assert.ok(tracked.json.tracking.events.length >= 3, 'سناریوی شبیه‌ساز باید رویداد بدهد')
+  assert.ok(tracked.json.tracking.events.every((e) => e.title && !Number.isNaN(Date.parse(e.at))))
+  assert.ok(tracked.json.tracking.events.every((e, i, a) => i === 0 || Date.parse(a[i - 1].at) <= Date.parse(e.at)), 'رویدادها باید زمانی مرتب باشند')
+
+  // ۵) تحویل → رویداد تحویل + تاریخ تحویل
+  const dl = await patch(staff.super_admin.token, id, { status: 'delivered' })
+  assert.equal(dl.status, 200)
+  assert.ok(dl.json.deliveredAt, 'زمان تحویل باید در پاسخ باشد')
+  const t2 = await call('GET', `/api/orders/track?code=${code}&phone=${customer.phone}`)
+  assert.ok(t2.json.tracking.events.some((e) => e.title.includes('تحویل')), 'رویداد تحویل باید بیاید')
+
+  // ۶) خرابی سرویس رهگیری هرگز پاسخ پیگیری سفارش را نمی‌شکند (فقط «در دسترس نیست»)
+  const real = providers.shipping
+  providers.shipping = { name: 'down', test: false, async track() { throw new Error('ارتباط برقرار نشد') } }
+  const down = await call('GET', `/api/orders/track?code=${code}&phone=${customer.phone}`)
+  assert.equal(down.status, 200, 'خرابی سرویس رهگیری نباید پیگیری سفارش را بشکند')
+  assert.equal(down.json.status, 'delivered', 'وضعیت سفارش همچنان برمی‌گردد')
+  assert.equal(down.json.tracking.unavailable, true)
+  assert.deepEqual(down.json.tracking.events, [])
+  assert.equal(down.json.tracking.provider.test, false, 'برچسب آزمایشیِ ارائه‌دهندهٔ در دسترس، صادقانه است')
+  providers.shipping = real
+
+  // ۷) ارائه‌دهندهٔ بدونِ track یا خروجی نامعتبر: اصلاً ادعای رهگیری نمی‌شود / رویدادِ بدون تاریخ پذیرفته نمی‌شود
+  assert.equal(await trackShipment({ shipping: { name: 'bare', test: true } }, { code: 'X' }), null, 'بدونِ پیاده‌سازیِ track، ادعای رهگیری نکن')
+  assert.equal(await trackShipment(providers, { code: '' }), null, 'کد خالی = بدون رهگیری')
+  const junk = await trackShipment({ shipping: { name: 'junk', test: false, async track() { return { events: [{ title: 'بدون تاریخ', at: 'noway' }, { title: 'در راه', at: new Date().toISOString() }, 'زباله'] } } } }, { code: 'X' })
+  assert.equal(junk.unavailable, false)
+  assert.equal(junk.events.length, 1, 'فقط رویدادِ معتبر باید به کلاینت برسد')
+
+  // ۸) حذف کد رهگیری (خالی) → دیگر بخشِ رهگیری در پاسخ نیست
+  const clr = await patch(staff.super_admin.token, id, { trackingCode: '' })
+  assert.equal(clr.status, 200)
+  assert.ok(!clr.json.trackingCode)
+  const t3 = await call('GET', `/api/orders/track?code=${code}&phone=${customer.phone}`)
+  assert.equal('tracking' in t3.json, false, 'بدون کد رهگیری نباید بخش رهگیری برگردد')
 })
 

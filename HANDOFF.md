@@ -28,9 +28,8 @@ Card 4.7 is **finished and test-run: 82/82 tests pass**, build 617.70 kB (commit
 ## Card status (phase 4)
 | Card | State |
 |---|---|
-| 4.1 dashboard, 4.2 inventory, 4.10 pricing, 4.3 bulk/Excel, 4.4 roles, 4.5 audit/print, 4.6 tickets+chat, 4.7 shipping cost + providers | done and committed |
-| 4.8 shipment tracking | **next** |
-| 4.9 multi-warehouse | not started |
+| 4.1 dashboard, 4.2 inventory, 4.10 pricing, 4.3 bulk/Excel, 4.4 roles, 4.5 audit/print, 4.6 tickets+chat, 4.7 shipping cost + providers, 4.8 shipment tracking | done and committed |
+| 4.9 multi-warehouse | **next** |
 | 4.11 payment gateways | implementable parts pending; real connection blocked: needs the employer's official gateway accounts/keys |
 
 ## What card 4.7 already has

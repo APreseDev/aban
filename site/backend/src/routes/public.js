@@ -11,7 +11,7 @@ import { publicRate } from '../rate.js'
 import { publicInstagram } from '../instagram.js'
 import { fire, notifyOrderStatus } from '../notify.js'
 import { priceCart, parseBuyerInfo, discountFor } from '../pricing.js'
-import { quoteShipping, shippingCostFor, SHIP_METHODS } from '../shipping.js'
+import { quoteShipping, shippingCostFor, trackShipment, SHIP_METHODS } from '../shipping.js'
 import { hashPassword, verifyPassword, signToken, pwStamp } from '../auth.js'
 
 const esc = (s) => s.replace(/[\\%_]/g, (c) => '\\' + c)
@@ -246,12 +246,16 @@ export function registerPublic(r, { db, config, needUser, providers }) {
   })
 
   // پیگیری سفارش مهمان: کد سفارش + شماره موبایل
+  // کارت ۴.۸ — کنار وضعیت سفارش، «کد رهگیری مرسوله» و (در صورت پشتیبانیِ ارائه‌دهنده) رویدادهای
+  // رهگیری هم برمی‌گردد؛ خطای سرویس رهگیری فقط «اطلاعات در دسترس نیست» است و این پاسخ را نمی‌شکند.
   r.get('/api/orders/track', trackLimit, async ({ query }) => {
     const code = v.str(String(query.code || '').toUpperCase(), 'code', { max: 20, label: 'کد سفارش' })
     const phone = v.phone(query.phone)
     const o = await db.prepare('SELECT * FROM orders WHERE code = ? AND phone = ?').get(code, phone)
     if (!o) throw new HttpError(404, 'سفارشی با این مشخصات پیدا نشد.')
-    return (await withItems([o]))[0]
+    const out = (await withItems([o]))[0]
+    const tracking = await trackShipment(providers, { code: out.trackingCode, shipMethod: o.ship_method, status: o.status, shippedAt: out.shippedAt })
+    return tracking ? { ...out, tracking } : out
   })
 
   /* ---------- تماس و نظر ---------- */

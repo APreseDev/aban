@@ -8,7 +8,9 @@ import OrderDetails from '../components/shop/OrderDetails.jsx'
 
 export default function TrackOrder() {
   const { online, site } = useData()
-  const [f, setF] = useState({ code: '', phone: '' })
+  // کارت ۴.۸ — لینک «پیگیری مرسوله» از حساب کاربری با کد/تلفن از پر می‌شود
+  const q = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams()
+  const [f, setF] = useState({ code: q.get('code') || '', phone: q.get('phone') || '' })
   const [res, setRes] = useState(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)

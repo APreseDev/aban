@@ -67,8 +67,12 @@ export function Orders({ token, toast, onChanged, perms = [], staffRole = null }
   const [q, setQ] = useState('')
   const [items, load] = useList(`/api/admin/orders?limit=1000${st ? `&status=${st}` : ''}`, token, toast)
   const [open, setOpen] = useState(null)
+  const [trk, setTrk] = useState({}) // کارت ۴.۸ — مقدارِ در حال تایپِ کد رهگیری، به‌ازای هر سفارش
   const change = async (o, status) => {
     try { await api(`/api/admin/orders/${o.id}`, { method: 'PATCH', token, body: { status } }); toast('وضعیت سفارش تغییر کرد.'); await load(); onChanged?.() } catch (x) { toast(x.message, true); await load() }
+  }
+  const saveTrack = async (o, code) => {
+    try { await api(`/api/admin/orders/${o.id}`, { method: 'PATCH', token, body: { trackingCode: code } }); toast('کد رهگیری مرسوله ثبت شد.'); await load(); onChanged?.() } catch (x) { toast(x.message, true); await load() }
   }
   const setPay = async (o, paymentStatus) => {
     const ref = paymentStatus === 'paid' ? (window.prompt('شمارهٔ پیگیری/رسید پرداخت (اختیاری):', o.paymentRef || '') ?? null) : ''
@@ -78,8 +82,8 @@ export function Orders({ token, toast, onChanged, perms = [], staffRole = null }
   const t = q.trim().toLowerCase()
   const shown = (items || []).filter((o) => !t || `${o.code} ${o.name} ${o.phone} ${o.city}`.toLowerCase().includes(t))
   const exportCsv = () => download('orders.csv', toCsv([
-    ['کد', 'تاریخ', 'نام', 'موبایل', 'استان', 'شهر', 'نشانی', 'کد پستی', 'روش ارسال', 'روش پرداخت', 'جمع کالاها', 'تخفیف', 'کد تخفیف', 'هزینه ارسال', 'مبلغ نهایی', 'وضعیت', 'وضعیت پرداخت', 'اقلام'],
-    ...shown.map((o) => [o.code, faDate(o.createdAt), o.name, o.phone, o.province, o.city, o.address, o.postal, shipFa[o.shipMethod], payFa[o.payment], o.subtotal, o.discount, o.coupon, o.shipping, o.total, statusFa[o.status], payStFa[o.paymentStatus], o.items.map((i) => `${i.name} ×${i.qty}`).join(' | ')]),
+    ['کد', 'تاریخ', 'نام', 'موبایل', 'استان', 'شهر', 'نشانی', 'کد پستی', 'روش ارسال', 'کد رهگیری', 'روش پرداخت', 'جمع کالاها', 'تخفیف', 'کد تخفیف', 'هزینه ارسال', 'مبلغ نهایی', 'وضعیت', 'وضعیت پرداخت', 'اقلام'],
+    ...shown.map((o) => [o.code, faDate(o.createdAt), o.name, o.phone, o.province, o.city, o.address, o.postal, shipFa[o.shipMethod], o.trackingCode || '', payFa[o.payment], o.subtotal, o.discount, o.coupon, o.shipping, o.total, statusFa[o.status], payStFa[o.paymentStatus], o.items.map((i) => `${i.name} ×${i.qty}`).join(' | ')]),
   ]))
   return (
     <section aria-labelledby="o-h">
@@ -105,6 +109,15 @@ export function Orders({ token, toast, onChanged, perms = [], staffRole = null }
                 ? <select aria-label={`وضعیت پرداخت ${o.code}`} value={o.paymentStatus || 'pending'} onChange={(e) => setPay(o, e.target.value)} className="h-8 rounded-md border border-silver bg-white px-1.5">{Object.entries(payStFa).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
                 : <span>{payStFa[o.paymentStatus] || payStFa.pending}</span>}{o.paymentRef && <span dir="ltr">{o.paymentRef}</span>}{(o.invoiceCompany || o.invoiceEcoCode) && <span>— <b>خریدار حقوقی:</b> {o.invoiceCompany} {o.invoiceEcoCode && <span dir="ltr">({o.invoiceEcoCode})</span>}</span>}</p>
               <ul className="text-[12px]">{o.items.map((i, k) => <li key={k}>{i.name} × {fa(i.qty)} — {fa(i.price)} تومان</li>)}</ul>
+              {can(perms, 'order.status') && (
+                <p className="mb-1 mt-2 flex flex-wrap items-center gap-2 text-[12px]">
+                  <b>کد رهگیری مرسوله:</b>
+                  <input dir="ltr" aria-label={`کد رهگیری ${o.code}`} value={trk[o.id] ?? o.trackingCode ?? ''} onChange={(e) => setTrk({ ...trk, [o.id]: e.target.value })} placeholder="مثلاً PG123456789IR" className="h-8 w-48 rounded-md border border-silver bg-white px-1.5 text-[12px]" />
+                  <button type="button" className={btn.ghost} onClick={() => saveTrack(o, (trk[o.id] ?? o.trackingCode ?? '').trim())}>ثبت کد رهگیری</button>
+                  <span className="text-subtle">فقط برای سفارشِ ارسال‌شده؛ خالی = حذف کد.</span>
+                  {o.shippedAt && <span>ارسال: {faDate(o.shippedAt)}</span>}
+                </p>
+              )}
               <button type="button" className={`${btn.ghost} mt-2`} onClick={() => printInvoice(o)}>چاپ فاکتور</button>
               <button type="button" className={`${btn.ghost} mt-2 mr-2`} onClick={() => printLabel(o)}>چاپ برچسب ارسال</button>
             </td></tr>}

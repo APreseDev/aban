@@ -42,6 +42,8 @@ export const serializeOrder = (o, items) => ({
   province: o.province || '', postal: o.postal || '', shipMethod: o.ship_method || 'post', payment: o.payment || 'cash',
   shipping: o.shipping || 0, discount: o.discount || 0, coupon: o.coupon || '', subtotal: o.total - (o.shipping || 0) + (o.discount || 0),
   paymentStatus: o.payment_status || 'pending', paymentRef: o.payment_ref || undefined, paidAt: o.paid_at || undefined, installmentMonths: o.installment_months ?? undefined,
+  // کارت ۴.۸ — کد رهگیری مرسوله و زمان ارسال (ستون‌های اختیاریِ 011_tracking)
+  trackingCode: o.tracking_code || undefined, trackingProvider: o.tracking_provider || undefined, shippedAt: o.shipped_at || undefined, deliveredAt: o.delivered_at || undefined,
   invoiceCompany: o.invoice_company || undefined, invoiceEcoCode: o.invoice_eco_code || undefined, invoiceNationalId: o.invoice_national_id || undefined,
   items: items.map((i) => ({ productId: i.product_id, variantId: i.variant_id, name: i.name, price: i.price, qty: i.qty })),
 })

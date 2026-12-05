@@ -620,6 +620,16 @@ CREATE INDEX idx_tickets_status ON tickets(status, id DESC);
 CREATE INDEX idx_ticket_messages_ticket ON ticket_messages(ticket_id, id);
 `,
   },
+  {
+    // کارت ۴.۸ — کد رهگیری مرسوله: فقط افزودن ستون؛ هیچ داده/جدولی حذف یا تغییر نمی‌کند.
+    id: '011_tracking',
+    sql: `
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_code TEXT NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_provider TEXT NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS shipped_at TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS idx_orders_tracking ON orders(tracking_code) WHERE tracking_code <> '';
+`,
+  },
 ]
 
 // جدول‌هایی که ستون id ندارند (برای افزودن خودکار RETURNING id)

@@ -56,8 +56,37 @@ export async function quoteShipping({ db, providers }, { subtotal = 0, shipMetho
 /** هزینهٔ نهاییِ یک روش مشخص (همان چیزی که در سفارش ثبت می‌شود). */
 export async function shippingCostFor(deps, { subtotal, shipMethod, province = '', city = '' } = {}) {
   if (shipMethod === 'pickup') return 0
-  const q = await quoteShipping(deps, { subtotal, shipMethod, province, city })
+  const q = await quoteShipping(deps, { shipMethod, subtotal, province, city })
   const hit = q.offers.find((o) => o.method === shipMethod && o.available !== false)
   if (hit) return hit.cost
   return shippingFor(await getSettings(deps.db), subtotal, shipMethod)
+}
+
+// کارت ۴.۸ — رهگیری مرسوله: فقط ارائه‌دهنده‌ای که «track» پیاده کرده باشد وضعیت برمی‌گرداند.
+// خروجی ارائه‌دهنده هرگز بی‌اعتبار اعتماد نمی‌شود؛ خطای سرویس هم صرفاً «در دسترس نیست» است
+// و هرگز پاسخ پیگیری سفارش را نمی‌شکند. برچسب test صادقانه به کلاینت می‌رسد.
+const cleanEvent = (e) => {
+  if (!e || typeof e.title !== 'string' || !e.title.trim() || typeof e.at !== 'string' || Number.isNaN(Date.parse(e.at))) return null
+  const out = { title: e.title.trim().slice(0, 200), at: e.at }
+  if (typeof e.note === 'string' && e.note.trim()) out.note = e.note.trim().slice(0, 200)
+  return out
+}
+
+/**
+ * وضعیت مرسوله برای یک کد رهگیری.
+ * خروجی: null (ارائه‌دهنده رهگیری ندارد/کد ثبت نشده) یا
+ * { code, provider: { name, test, label }, events: [{ title, at, note? }], unavailable }
+ */
+export async function trackShipment(providers, { code, shipMethod = '', status = '', shippedAt = '' } = {}) {
+  const p = providers?.shipping
+  if (!code || typeof p?.track !== 'function') return null
+  const provider = { name: p.name || 'unknown', test: !!p.test, ...(p.label ? { label: p.label } : {}) }
+  try {
+    const raw = await p.track({ code, method: shipMethod, status, shippedAt })
+    const list = Array.isArray(raw) ? raw : raw?.events
+    return { code, provider, events: (Array.isArray(list) ? list : []).map(cleanEvent).filter(Boolean).slice(0, 20), unavailable: false }
+  } catch (e) {
+    console.error('[shipping] track failed:', e?.message || e)
+    return { code, provider, events: [], unavailable: true }
+  }
 }

@@ -577,19 +577,37 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     const rows = await db.prepare(`SELECT * FROM orders ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ?`).all(...(status ? [status] : []), ...(q ? [like, like, like] : []), limit)
     return withItems(rows, ctx.user)
   })
+  // کارت ۴.۸ — «کد رهگیری مرسوله» هم در همین مسیر ثبت می‌شود (بدون مسیر/مجوز جدید: order.status).
+  const TRACK_RE = /^[A-Za-z0-9-]{4,40}$/
   r.patch(A('/orders/:id'), needAdmin, async (ctx) => {
     const id = v.int(ctx.params.id, 'id', { min: 1 })
-    const status = v.obj(ctx.body).status
-    if (!STATUSES.includes(status)) throw new HttpError(400, 'وضعیت نامعتبر است.', { status: `یکی از: ${STATUSES.join(', ')}` })
+    const body = v.obj(ctx.body)
+    const status = body.status
+    const hasTracking = Object.prototype.hasOwnProperty.call(body, 'trackingCode')
+    if (status == null && !hasTracking) throw new HttpError(400, 'چیزی برای تغییر ارسال نشده است.', { status: 'وضعیت یا کد رهگیری لازم است' })
+    if (status != null && !STATUSES.includes(status)) throw new HttpError(400, 'وضعیت نامعتبر است.', { status: `یکی از: ${STATUSES.join(', ')}` })
     const cur = await db.prepare('SELECT * FROM orders WHERE id = ?').get(id)
     if (!cur) throw new HttpError(404, 'سفارش پیدا نشد.')
-    // ماتریس نقش‌ها (کارت ۴.۴): تأیید = فروش؛ ارسال = انبار؛ «تحویل» فقط مدیر کل؛ لغو = مدیر کل یا مالی (فقط سفارشِ پرداخت‌شده).
-    if (!canTransition(ctx.user.staff_role, cur.status, status, cur.payment_status === 'paid')) throw new HttpError(403, FORBIDDEN)
-    await tx(db, () => setOrderStatus(db, cur, status)) // لغو → برگشت موجودی عددی؛ payment_status دست نمی‌خورد
-    // ثبت تغییرات (۴.۵): فقط کد سفارش و گذار وضعیت — بدون تلفن/نشانیِ مشتری.
-    ctx.audit = { entity: 'order', entityId: id, summary: `وضعیت سفارش ${cur.code}: ${cur.status} → ${status}` }
+    const notes = []
+    if (status != null) {
+      // ماتریس نقش‌ها (کارت ۴.۴): تأیید = فروش؛ ارسال = انبار؛ «تحویل» فقط مدیر کل؛ لغو = مدیر کل یا مالی (فقط سفارشِ پرداخت‌شده).
+      if (!canTransition(ctx.user.staff_role, cur.status, status, cur.payment_status === 'paid')) throw new HttpError(403, FORBIDDEN)
+      await tx(db, () => setOrderStatus(db, cur, status)) // لغو → برگشت موجودی عددی؛ payment_status دست نمی‌خورد
+      notes.push(`وضعیت سفارش ${cur.code}: ${cur.status} → ${status}`)
+    }
+    if (hasTracking) {
+      const code = String(body.trackingCode ?? '').trim()
+      if (code && !TRACK_RE.test(code)) throw new HttpError(400, 'کد رهگیری نامعتبر است.', { trackingCode: '۴ تا ۴۰ نویسه؛ فقط حروف انگلیسی، عدد و خط تیره' })
+      // کد رهگیری فقط برای مرسولهٔ ارسال‌شده معنا دارد؛ ثبتِ زودتر از ارسال، رهگیریِ دروغین می‌سازد.
+      if (code && !['shipped', 'delivered'].includes(status ?? cur.status)) throw new HttpError(409, 'کد رهگیری فقط برای سفارشِ ارسال‌شده قابل ثبت است.', { status: 'سفارش باید ابتدا «ارسال شده» شود' })
+      await db.prepare('UPDATE orders SET tracking_code = ?, tracking_provider = ? WHERE id = ?')
+        .run(code, code ? (cur.tracking_provider || providers?.shipping?.name || '') : '', id)
+      notes.push(`کد رهگیری ${cur.code}: ${code || 'حذف شد'}`)
+    }
+    // ثبت تغییرات (۴.۵): فقط کد سفارش و گذار وضعیت/کد رهگیری — بدون تلفن/نشانیِ مشتری.
+    ctx.audit = { entity: 'order', entityId: id, summary: notes.join('؛ ') }
     const o = await db.prepare('SELECT * FROM orders WHERE id = ?').get(id)
-    if (cur.status !== status) fire(notifyOrderStatus({ db, config, providers }, o, status))
+    if (status != null && cur.status !== status) fire(notifyOrderStatus({ db, config, providers }, o, status))
     return (await withItems([o], ctx.user))[0]
   })
   // گزارش پیامک/ایمیل‌های ارسالی (با ارائه‌دهندهٔ فیک: فقط ثبت می‌شود)؛ گیرنده برای نقش‌های بدون PII ماسک می‌شود

@@ -102,5 +102,9 @@ export async function setOrderStatus(db, order, status) {
   if (cur.coupon && (status === 'cancelled' || cur.status === 'cancelled')) {
     await db.prepare('UPDATE coupons SET used = GREATEST(used + ?, 0) WHERE code = ?').run(status === 'cancelled' ? -1 : 1, cur.coupon)
   }
-  await db.prepare("UPDATE orders SET status = ?, delivered_at = CASE WHEN ? = 'delivered' THEN COALESCE(delivered_at, now()) ELSE delivered_at END WHERE id = ?").run(status, status, cur.id)
+  // زمان ارسال (۴.۸) هم مثل زمان تحویل فقط یک‌بار و با نخستین گذار به «ارسال شده» ثبت می‌شود.
+  await db.prepare(`UPDATE orders SET status = ?,
+    shipped_at = CASE WHEN ? = 'shipped' THEN COALESCE(shipped_at, now()) ELSE shipped_at END,
+    delivered_at = CASE WHEN ? = 'delivered' THEN COALESCE(delivered_at, now()) ELSE delivered_at END
+    WHERE id = ?`).run(status, status, status, cur.id)
 }
