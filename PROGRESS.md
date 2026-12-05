@@ -3,8 +3,8 @@
 Updated: 2026-12-05
 
 ## Verified
-- Backend tests: **85/85 pass** (`site/backend`, PostgreSQL 16; test DB on `127.0.0.1:5433` with `LC_CTYPE='fa_IR'`), including the 89-route permission matrix, `shipping 4.7`, `tracking 4.8`, `warehouses 4.9` and `G12` (blog + analytics, phase 5).
-- Frontend build: passes; JS chunk 632.96 kB (size warning only).
+- Backend tests: **91/91 pass** (`site/backend`, PostgreSQL 16; test DB on `127.0.0.1:5433` with `LC_CTYPE='fa_IR'`), including the 102-route permission matrix and `G13`–`G18` (phases 5–6).
+- Frontend build: passes; bundle code-split since phase 5 (main chunk 474.8 kB + admin chunk 167.3 kB, no size warning).
 - Note: a test DB created with `LC_CTYPE=C` silently breaks Persian fuzzy search (`pg_trgm` returns zero trigrams). Create the test/production DB with a Unicode-aware locale (e.g. `en_US.utf8` in Docker, `fa_IR` on this Windows host); no code change was needed.
 
 ## Phase 4 done and committed
@@ -21,9 +21,21 @@ Updated: 2026-12-05
 - 5.4 analytics — `gaMeasurementId` / `gscVerification` settings; gtag script and GSC meta load only with a valid value (off by default, no external requests without it).
 - Bundle code-split — admin panel lazy chunk: main JS 641.6 kB → 474.8 kB (no size warning), admin chunk 167.3 kB.
 
+## Phase 6 done and committed (2026-12-05)
+- 6.1 loyalty points — `119b568` (ledger `013_loyalty`, earn on delivery, redeem capped server-side, refund/re-charge on cancel cycles, expiry, `G13`).
+- 6.2 referral + tiered discount — `ae6dffe` (`014_referral`, stable codes, one-time reward on first delivered order, tiered subtotal discount, `G14`).
+- 6.3 campaigns / flash sale — `aae0f9f` (`015_campaigns`, best active campaign applied before partner discount, public list + admin CRUD, banner + countdown, `G15`). Bundles (پیشنهاد خرید) deferred — needs real catalog data.
+- 6.4 marketing SMS/email — `20df26b` (`016_marketing`, consent-first with unsubscribe page, audiences, templates, capped sends, pluggable providers, admin page, `G16`). Real provider: blocked on keys.
+- 6.5 web push — `144eaa4` (`017_push`, opt-in subscribe/unsubscribe, pluggable push provider with `fake`, service-worker handlers, admin send, `G17`). Real delivery: blocked on VAPID keys.
+- 6.6 PWA — `4a5a300` (versioned caches, network-first navigation with `/offline/` fallback, cache-first static, safe updates via `SKIP_WAITING`; install test on real devices pending HTTPS hosting).
+- 6.7 wallet & gift cards — `49e78e5` (`018_wallet`, ledger-only balance with audited manual adjusts, atomic single-use gift cards with expiry, checkout wallet capped to balance/product total, admin routes 102-route matrix, `G18`).
+
+See `site/docs/PHASE-6-STATUS.md` for per-card detail.
+
 ## Remaining
 - Card 4.11 (payment gateways): implementable parts (dual-gateway abstraction, selection, idempotency, sandbox/real separation) — **real connection blocked** pending the employer's official gateway accounts/keys.
 - Real shipping + courier tracking connection (post/tipax/barbari): **blocked** — no contract/credentials; only the `fake` simulator exists and is labelled as such everywhere.
-- Code-split the 632 kB JS bundle (Vite chunk warning).
+- Real SMS/email provider keys, push VAPID keys: **blocked** — code paths and `fake` providers are ready; only `.env` values are missing.
+- ~~Code-split the 632 kB JS bundle (Vite chunk warning).~~ — done in phase 5 (main 474.8 kB + admin 167.3 kB).
 - ~~`kit.jsx` `w-full` CSS conflict~~ — fixed (2026-12-05): default `w-full` is dropped when another width class is given (`kit.jsx` `withWidth`).
-- Browser UI smoke check for 4.6–4.9 pages; real SMS not tested.
+- Browser UI smoke check for 4.6–4.9 and the new phase 6 pages; real SMS/push delivery; PWA install test on real devices (needs HTTPS hosting).

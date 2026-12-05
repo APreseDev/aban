@@ -22,7 +22,7 @@ TEST_DATABASE_URL=postgres://aban:aban@localhost:5432/aban_test npm test
 # frontend build
 cd site/project && npm run build
 ```
-Last verified: **85/85 tests pass**, build main chunk 474.8 kB + admin chunk 167.3 kB (phase 5: blog/articles 5.3, analytics settings 5.4, admin chunk split — see `site/docs/PHASE-5-STATUS.md`).
+Last verified: **91/91 tests pass**, build main chunk 474.8 kB + admin chunk 167.3 kB (phase 6: loyalty, referral, campaigns, marketing, push, PWA, wallet/gift cards — see `site/docs/PHASE-6-STATUS.md`; permission matrix now 102×6).
 
 Important: create the Postgres database with a Unicode-aware locale. With `LC_CTYPE=C`, `pg_trgm` produces no trigrams for Persian letters and fuzzy search silently returns nothing. On this Windows host the test DB was created with `ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'fa_IR'` (see `site/backend/.env`); in Docker the default `en_US.utf8` is fine.
 
@@ -48,6 +48,6 @@ Important: create the Postgres database with a Unicode-aware locale. With `LC_CT
 - Do not commit `dist/`, `node_modules/`, logs, or local `.env`.
 
 ## Next steps
-- Phase 5 (5.3 blog, 5.4 analytics, bundle split) done. Next: real GA ID / domain / hosting from the employer; card 4.11 payment gateways (sandbox/abstraction parts until real accounts/keys arrive).
-- Real shipping/tracking contracts (post/tipax/barbari) — blocked on employer credentials.
-- Bundle code-split (632 kB chunk), `kit.jsx` `w-full`/`w-48` conflict, browser UI smoke test of 4.6–4.9 pages.
+- Phase 5 (5.3 blog, 5.4 analytics, bundle split) and phase 6 (6.1–6.7, all non-real-data parts) are done and committed. Next: phase 7 (security/stability/infra: admin MFA, pg_dump backups, job queue, error monitoring, i18n/dark mode).
+- Real-data blockers (employer-only): GA ID / domain / hosting; card 4.11 payment gateway accounts/keys; shipping/tracking contracts; SMS/email provider keys; push VAPID keys; real catalog content import (PDFs exist, deferred to end of project by decision).
+- Browser UI smoke test of 4.6–4.9 and phase 6 pages; PWA install test on real devices (needs HTTPS hosting).
