@@ -195,7 +195,8 @@ export function createApp({ db, config, providers }) {
       if (res.headersSent) { res.destroy(); return }
       if (e instanceof HttpError) return send(e.status, { error: e.message, details: e.details })
       // کارت ۷.۴ — خطای غیرمنتظره (500) در error_log ثبت می‌شود؛ فقط متد/مسیر/IP/کاربر، بدون بدنهٔ درخواست
-      await logError(db, { scope: 'http', message: e?.message || String(e), method: req.method, path: url.pathname, ip: clientIp(req), userId: ctx.user?.id ?? null, detail: { name: e?.name, stack: String(e?.stack || '').split('\n').slice(0, 4).join('\n') } })
+      // logError هرگز نباید جلوی ارسال 500 را بگیرد (catch داخلی + .catch بیرونی)
+      logError(db, { scope: 'http', message: e?.message || String(e), method: req.method, path: url.pathname, ip: clientIp(req), userId: ctx.user?.id ?? null, detail: { name: e?.name, stack: String(e?.stack || '').split('\n').slice(0, 4).join('\n') } }).catch(() => {})
       console.error('[error]', req.method, req.url, e)
       return send(500, { error: 'خطای داخلی سرور.' })
     }
