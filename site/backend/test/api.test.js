@@ -2048,14 +2048,14 @@ async function makeStaff(db, config) {
   return out
 }
 
-test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۹۶×۶)', async (t) => {
+test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۹۷×۶)', async (t) => {
   const { call, close, db, config, routes } = await boot(); t.after(close)
   const staff = await makeStaff(db, config)
 
   // ۱) پوشش ثبت: هر مسیرِ ثبت‌شدهٔ /api/admin دقیقاً یک مجوزِ صریح دارد (مسیرِ بدون مجوز = خطا در همین تست)
   const registered = routes.filter((r) => r.path.startsWith('/api/admin')).map((r) => `${r.method} ${r.path}`).sort()
   const mapped = Object.keys(ROUTE_PERMISSIONS).sort()
-  assert.equal(registered.length, 96, `تعداد مسیرهای /api/admin باید ۹۶ باشد؛ الان ${registered.length} است`)
+  assert.equal(registered.length, 97, `تعداد مسیرهای /api/admin باید ۹۷ باشد؛ الان ${registered.length} است`)
   assert.deepEqual(mapped, registered, 'ROUTE_PERMISSIONS باید یک‌به‌یک با مسیرهای ثبت‌شده برابر باشد (نه کم، نه زیاد)')
   for (const [k, perm] of Object.entries(ROUTE_PERMISSIONS)) assert.ok(PERMISSIONS[perm], `مجوز ناشناخته برای ${k}: ${perm}`)
 
@@ -2895,4 +2895,37 @@ test('G16: پیام تبلیغاتی (۶.۴) — رضایت اجباری، گر�
   // ۶) اعتبارسنجی: کانال و گروه نامعتبر → ۴۰۰
   assert.equal((await call('POST', '/api/admin/marketing/sends', { token: admin, body: { subject: 'x', body: 'متن', channels: 'fax', audience: 'all' } })).status, 400)
   assert.equal((await call('POST', '/api/admin/marketing/sends', { token: admin, body: { subject: 'x', body: 'متن', channels: 'sms', audience: 'vip' } })).status, 400)
+})
+
+// گام ۱۷ (کارت ۶.۵) — اعلان وب: اشتراک با اجازهٔ کاربر، لغو اشتراک، ارسال گروهی، ثبت نتیجه
+test('G17: اعلان وب (۶.۵) — اشتراک/لغو، ارسال گروهی، بدون اجازه اعلانی نمی‌رود', async (t) => {
+  const { call, close, db } = await boot(); t.after(close)
+  const admin = await adminLogin(call)
+  const sub = (endpoint, p256dh = 'B'.repeat(88), auth = 'a'.repeat(24)) => ({ endpoint, keys: { p256dh, auth } })
+  const EP = 'https://fcm.googleapis.com/fcm/send/abc123def456'
+
+  // ۱) اشتراک فقط برای کاربر واردشده؛ endpoint باید https باشد
+  assert.equal((await call('POST', '/api/push/subscribe', { body: sub(EP) })).status, 401)
+  const u = await call('POST', '/api/auth/register', { body: { name: 'اعلان‌خواه', phone: '09373330000', password: 'Secret1234' } })
+  assert.equal((await call('POST', '/api/push/subscribe', { token: u.json.token, body: sub('http://insecure.example/ep-12345678') })).status, 400)
+  assert.equal((await call('POST', '/api/push/subscribe', { token: u.json.token, body: sub(EP) })).status, 200)
+
+  // ۲) به‌روزرسانی اشتراک همان endpoint = جایگزینی (نه ردیف تکراری)
+  await call('POST', '/api/push/subscribe', { token: u.json.token, body: sub(EP, 'C'.repeat(88)) })
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM push_subscriptions').get()).n, 1)
+
+  // ۳) کلید عمومی VAPID (در آزمایش خالی است ولی مسیر باید کار کند)
+  assert.equal((await call('GET', '/api/push/key')).json.publicKey, '')
+
+  // ۴) ارسال گروهی: fake provider؛ نتیجه در notifications ثبت می‌شود
+  const r1 = (await call('POST', '/api/admin/push/send', { token: admin, body: { title: 'فروش ویژه', body: 'تا ۲۰٪ تخفیف' } })).json
+  assert.equal(r1.total, 1); assert.equal(r1.sent, 1); assert.equal(r1.failed, 0)
+  const log = await db.prepare("SELECT kind, channel, status FROM notifications WHERE channel = 'push' ORDER BY id DESC LIMIT 1").get()
+  assert.equal(log.kind, 'push'); assert.equal(log.status, 'sent')
+
+  // ۵) لغو اشتراک → دیگر اعلانی به او نمی‌رسد
+  assert.equal((await call('POST', '/api/push/unsubscribe', { token: u.json.token, body: { endpoint: EP } })).status, 200)
+  const r2 = (await call('POST', '/api/admin/push/send', { token: admin, body: { title: 'دوم', body: 'بدون گیرنده' } })).json
+  assert.equal(r2.total, 0)
+  assert.equal((await call('POST', '/api/admin/push/send', { token: admin, body: { title: 'x', body: 'کمتر از حد' } })).status, 400, 'عنوان کوتاه رد می‌شود')
 })

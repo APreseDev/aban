@@ -71,6 +71,8 @@ export const PERMISSIONS = {
   // پیام تبلیغاتی (کارت ۶.۴): ارسال فقط با فروش (تعامل مستقیم با مشتری)
   'marketing.read': ['sales', 'content'],
   'marketing.send': ['sales'],
+  // اعلان وب (کارت ۶.۵): فقط به اشتراک‌های دارای اجازهٔ کاربر
+  'push.send': ['sales', 'content'],
   // کاربران و همکاران
   'user.read': ['sales', 'support'],
   'user.reset': [],
@@ -95,7 +97,7 @@ export const PERMISSIONS = {
 /** مجوزهایی که مسیرِ HTTP ندارند و فقط روی داده اعمال می‌شوند (برای تست پوشش) */
 export const DATA_PERMISSIONS = new Set(['pii.customer'])
 
-/** «متد مسیر» → مجوزِ صریح. همهٔ ۹۶ مسیرِ /api/admin باید اینجا باشند (تست G1). */
+/** «متد مسیر» → مجوزِ صریح. همهٔ ۹۷ مسیرِ /api/admin باید اینجا باشند (تست G1). */
 export const ROUTE_PERMISSIONS = {
   // admin.js — محصولات، کاتالوگ، رسانه
   'POST /api/admin/products': 'product.write',
@@ -173,6 +175,8 @@ export const ROUTE_PERMISSIONS = {
   'GET /api/admin/marketing/sends': 'marketing.read',
   'POST /api/admin/marketing/sends': 'marketing.send',
   'GET /api/admin/marketing/sends/:id': 'marketing.read',
+  // کارت ۶.۵ — اعلان وب
+  'POST /api/admin/push/send': 'push.send',
   // کارت ۴.۹ — مدیریت چند انبار
   'GET /api/admin/warehouses': 'warehouse.read',
   'GET /api/admin/warehouses/:id/stock': 'warehouse.read',

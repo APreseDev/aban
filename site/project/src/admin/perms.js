@@ -13,7 +13,7 @@ export function can(perms, key) {
 // مسیر منو → مجوزِ لازم (باید با ROUTE_PERMISSIONS سمت سرور هم‌خوان باشد)
 export const NAV_PERM = {
   '': 'report.dashboard', products: 'product.read', inventory: 'report.inventory',
-  categories: 'catalog.read', brands: 'catalog.read', slides: 'catalog.read', banners: 'catalog.read', campaigns: 'campaign.read', marketing: 'marketing.read',
+  categories: 'catalog.read', brands: 'catalog.read', slides: 'catalog.read', banners: 'catalog.read', campaigns: 'campaign.read', marketing: 'marketing.read', push: 'push.send',
   rate: 'rate.read', instagram: 'instagram.read', articles: 'article.read', orders: 'order.read', returns: 'return.read',
   partners: 'partner.read', rfqs: 'rfq.read', warranties: 'warranty.read', services: 'service.read',
   questions: 'question.read', files: 'file.read', notifications: 'notification.read', coupons: 'coupon.read',

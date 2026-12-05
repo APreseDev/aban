@@ -23,8 +23,11 @@ export function loadConfig(env = process.env) {
       email: env.EMAIL_PROVIDER || 'fake',
       // ارسال (پست/تیپاکس/باربری) — کارت ۴.۷؛ پیش‌فرض شبیه‌سازِ آزمایشی تا سرویس واقعی تهیه شود
       shipping: env.SHIPPING_PROVIDER || 'fake',
+      push: env.PUSH_PROVIDER || 'fake',
     },
     // روی production ارائه‌دهندهٔ فیک بدون این پرچم بالا نمی‌آید (هر کسی می‌توانست «پرداخت موفق» بزند)
+    // کارت ۶.۵ — کلید عمومی VAPID برای مرورگر (کلید خصوصی فقط در ارائه‌دهندهٔ push از env خوانده می‌شود)
+    pushVapidPublicKey: env.PUSH_VAPID_PUBLIC_KEY || '',
     allowFakeProviders: env.ALLOW_FAKE_PROVIDERS === 'true',
     dbPoolMax: Number(env.DB_POOL_MAX) || 10,
     dbSsl: env.DB_SSL === 'true', // برای دیتابیس‌های مدیریت‌شده (ابری) که SSL می‌خواهند

@@ -17,6 +17,7 @@ import { can, canTransition, projectOrder, projectUser, maskContact, ROLES, FORB
 import { syncSpecs } from '../search.js'
 import { fire, notifyOrderStatus } from '../notify.js'
 import { sendCampaign, parseSendBody } from '../marketing.js'
+import { broadcast, parseBroadcast } from '../push.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -632,6 +633,9 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
     if (!send) throw new HttpError(404, 'ارسال پیدا نشد.')
     return { ...send, recipients: await db.prepare(`SELECT channel, recipient, subject, body, status, error, created_at AS "createdAt" FROM notifications WHERE kind = ? ORDER BY id DESC LIMIT 500`).all(`marketing-${id}`) }
   })
+
+  // کارت ۶.۵ — اعلان وب: ارسال گروهی فقط به اشتراک‌های دارای اجازهٔ صریح
+  r.post(A('/push/send'), needAdmin, async (ctx) => broadcast({ db, providers }, parseBroadcast(ctx.body)))
 
   /* ---------- بنرها ---------- */
   const parseBanner = (b) => {

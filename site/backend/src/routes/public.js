@@ -14,6 +14,7 @@ import { publicInstagram } from '../instagram.js'
 import { fire, notifyOrderStatus } from '../notify.js'
 import { priceCart, parseBuyerInfo, discountFor } from '../pricing.js'
 import { activeCampaigns } from '../campaigns.js'
+import { parseSubscription, subscribe, unsubscribe as pushUnsubscribe } from '../push.js'
 import { quoteShipping, shippingCostFor, trackShipment, SHIP_METHODS } from '../shipping.js'
 import { hashPassword, verifyPassword, signToken, pwStamp } from '../auth.js'
 
@@ -179,6 +180,11 @@ export function registerPublic(r, { db, config, needUser, providers }) {
     if (token) await db.prepare('UPDATE users SET marketing_consent = 0 WHERE unsubscribe_token = ?').run(token)
     return { ok: true }
   })
+
+  // کارت ۶.۵ — اعلان وب: اشتراک فقط برای کاربرِ واردشده (اجازهٔ مرورگر سمت کلاینت گرفته می‌شود)
+  r.get('/api/push/key', () => ({ publicKey: config.pushVapidPublicKey || '' }))
+  r.post('/api/push/subscribe', needUser, async (ctx) => subscribe(db, ctx.user.id, parseSubscription(ctx.body)))
+  r.post('/api/push/unsubscribe', needUser, async (ctx) => { pushUnsubscribe(db, ctx.user.id, v.obj(ctx.body).endpoint); return { ok: true } })
 
   /* ---------- سفارش ---------- */
   // کارت ۴.۷ — پیش‌نمایش هزینهٔ ارسال (پست/تیپاکس/باربری/تحویل حضوری) از ارائه‌دهندهٔ قابل تعویض.

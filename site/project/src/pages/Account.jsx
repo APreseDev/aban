@@ -291,6 +291,63 @@ function MarketingConsent() {
   )
 }
 
+// کارت ۶.۵ — اعلان‌های وب: عضویت فقط با اجازهٔ صریح مرورگر (Notification.requestPermission)
+function urlB64ToU8(b64) {
+  const pad = '='.repeat((4 - (b64.length % 4)) % 4)
+  const base64 = (b64 + pad).replace(/-/g, '+').replace(/_/g, '/')
+  return Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))
+}
+function PushOptIn() {
+  const { token } = useAuth()
+  const [state, setState] = useState('loading') // loading | unsupported | available | on | denied
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) return setState('unsupported')
+    Promise.all([api('/api/push/key'), navigator.serviceWorker.getRegistration()]).then(async ([k]) => {
+      if (!k.publicKey) return setState('unsupported')
+      const reg = await navigator.serviceWorker.register('/sw.js')
+      const sub = await reg.pushManager.getSubscription()
+      setState(sub ? 'on' : 'available')
+    }).catch(() => setState('unsupported'))
+  }, [])
+  const on = async () => {
+    setBusy(true)
+    try {
+      const k = await api('/api/push/key')
+      const reg = await navigator.serviceWorker.register('/sw.js')
+      const perm = await Notification.requestPermission()
+      if (perm !== 'granted') { setState('denied'); return }
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToU8(k.publicKey) })
+      const j = sub.toJSON()
+      await api('/api/push/subscribe', { method: 'POST', token, body: { endpoint: j.endpoint, keys: j.keys } })
+      setState('on')
+    } catch { /* کاربر رد کرد یا خطا؛ بی‌صدا */ }
+    setBusy(false)
+  }
+  const off = async () => {
+    setBusy(true)
+    try {
+      const reg = await navigator.serviceWorker.getRegistration()
+      const sub = reg && await reg.pushManager.getSubscription()
+      if (sub) { await api('/api/push/unsubscribe', { method: 'POST', token, body: { endpoint: sub.endpoint } }); await sub.unsubscribe() }
+      setState('available')
+    } catch { /* بی‌صدا */ }
+    setBusy(false)
+  }
+  if (state === 'loading' || state === 'unsupported') return null
+  return (
+    <div className={card}>
+      <h2 className="mb-2 border-s-4 border-ink ps-2 text-[15px] font-semibold">اعلان‌های مرورگر</h2>
+      <p className="mb-3 text-[13px] text-muted">با اجازهٔ شما، اعلان‌های فروشگاه (مثل فروش ویژه) روی همین دستگاه نمایش داده می‌شود؛ هر زمان بخواهید می‌توانید لغو کنید.</p>
+      {state === 'on'
+        ? <Button variant="outline" disabled={busy} onClick={off}>لغو دریافت اعلان‌ها</Button>
+        : state === 'denied'
+          ? <p className="text-[13px] text-primary">اجازهٔ اعلان در مرورگر رد شده است؛ از تنظیمات مرورگر می‌توانید دوباره فعال کنید.</p>
+          : <Button disabled={busy} onClick={on}>دریافت اعلان‌ها</Button>}
+    </div>
+  )
+}
+
 export default function Account() {
   const { user, checking, logout } = useAuth()
   const { navigate } = useRouter()
@@ -300,7 +357,7 @@ export default function Account() {
     <>
       <PageTitle sub={`${user.name}، خوش آمدید.`}>حساب کاربری</PageTitle>
       <Container className="grid items-start gap-4 pb-8 md:grid-cols-2">
-        <div className="space-y-4"><Profile /><Password /><MarketingConsent />
+        <div className="space-y-4"><Profile /><Password /><MarketingConsent /><PushOptIn />
           <div className="flex flex-wrap gap-2">{user.role === 'admin' && <Button to="/admin/" variant="brand">پنل مدیریت</Button>}<Button variant="outline" onClick={() => { logout(); navigate('/') }}>خروج از حساب</Button></div>
         </div>
         <div className="space-y-4"><Orders /><Support /><Points /></div>

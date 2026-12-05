@@ -16,8 +16,9 @@ export const CONTRACTS = {
   sms: ['sendSms'],
   email: ['sendEmail'],
   shipping: ['quote'],
+  push: ['sendWebPush'],
 }
-export const ENV_NAMES = { payment: 'PAYMENT_PROVIDER', installment: 'INSTALLMENT_PROVIDER', sms: 'SMS_PROVIDER', email: 'EMAIL_PROVIDER', shipping: 'SHIPPING_PROVIDER' }
+export const ENV_NAMES = { payment: 'PAYMENT_PROVIDER', installment: 'INSTALLMENT_PROVIDER', sms: 'SMS_PROVIDER', email: 'EMAIL_PROVIDER', shipping: 'SHIPPING_PROVIDER', push: 'PUSH_PROVIDER' }
 
 export async function loadProvider(kind, name) {
   if (!CONTRACTS[kind]) throw new Error(`نوع ارائه‌دهنده نامعتبر است: ${kind}`)
