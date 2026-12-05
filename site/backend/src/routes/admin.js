@@ -18,6 +18,7 @@ import { syncSpecs } from '../search.js'
 import { fire, notifyOrderStatus } from '../notify.js'
 import { sendCampaign, parseSendBody } from '../marketing.js'
 import { broadcast, parseBroadcast } from '../push.js'
+import * as wallet from '../wallet.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -636,6 +637,48 @@ export function registerAdmin(r, { db, config, needAdmin, providers }) {
 
   // کارت ۶.۵ — اعلان وب: ارسال گروهی فقط به اشتراک‌های دارای اجازهٔ صریح
   r.post(A('/push/send'), needAdmin, async (ctx) => broadcast({ db, providers }, parseBroadcast(ctx.body)))
+
+  // کارت ۶.۷ — کیف پول و کارت هدیه: مانده فقط از دفتر؛ اصلاح دستی همیشه با ردیف دفتر
+  r.get(A('/users/:id/wallet'), needAdmin, async (ctx) => {
+    const id = v.int(ctx.params.id, 'id', { min: 1 })
+    const u = await db.prepare('SELECT id, phone, name FROM users WHERE id = ?').get(id)
+    if (!u) throw new HttpError(404, 'کاربر پیدا نشد.')
+    const balance = await wallet.balanceFor(db, id)
+    const transactions = await db.prepare(`SELECT id, order_id AS "orderId", delta, reason, note, code, created_at AS "createdAt" FROM wallet_transactions WHERE user_id = ? ORDER BY id DESC LIMIT 200`).all(id)
+    return { user: u, balance, transactions }
+  })
+  r.post(A('/users/:id/wallet'), needAdmin, async (ctx) => {
+    const id = v.int(ctx.params.id, 'id', { min: 1 })
+    const b = v.obj(ctx.body)
+    const delta = v.int(b.delta, 'delta', { min: -1_000_000_000, max: 1_000_000_000, label: 'مبلغ تغییر' })
+    const note = v.optStr(b.note, 'note', { max: 300, label: 'یادداشت' })
+    if (!(await db.prepare('SELECT 1 AS x FROM users WHERE id = ?').get(id))) throw new HttpError(404, 'کاربر پیدا نشد.')
+    const balance = await wallet.adminAdjust(db, id, delta, note)
+    return { ok: true, balance }
+  })
+  r.get(A('/gift-cards'), needAdmin, async () => ({
+    items: await db.prepare(`SELECT id, code, amount, expires_at AS "expiresAt", redeemed_by AS "redeemedBy", redeemed_at AS "redeemedAt", created_at AS "createdAt" FROM gift_cards ORDER BY id DESC LIMIT 200`).all(),
+  }))
+  r.post(A('/gift-cards'), needAdmin, async (ctx) => {
+    const b = v.obj(ctx.body)
+    const amount = v.int(b.amount, 'amount', { min: 10_000, max: 100_000_000, label: 'مبلغ کارت' })
+    const count = v.int(b.count ?? 1, 'count', { min: 1, max: 100, label: 'تعداد' })
+    let expiresAt = null
+    if (b.expiresAt != null && b.expiresAt !== '') {
+      expiresAt = new Date(b.expiresAt)
+      if (Number.isNaN(expiresAt.getTime())) throw new HttpError(400, 'تاریخ انقضا نامعتبر است.', { expiresAt: 'تاریخ انقضا نامعتبر است.' })
+    }
+    const codes = await wallet.generateGiftCards(db, { amount, count, expiresAt })
+    ctx.status = 201
+    return { codes, amount, count }
+  })
+  r.del(A('/gift-cards/:id'), needAdmin, async (ctx) => {
+    const id = v.int(ctx.params.id, 'id', { min: 1 })
+    // فقط کارتِ استفاده‌نشده قابل حذف است؛ کارت استفاده‌شده سابقهٔ مالی دارد
+    const n = (await db.prepare('DELETE FROM gift_cards WHERE id = ? AND redeemed_by IS NULL').run(id)).changes
+    if (!n) throw new HttpError(404, 'کارت هدیهٔ استفاده‌نشده‌ای با این شناسه پیدا نشد.')
+    ctx.status = 204
+  })
 
   /* ---------- بنرها ---------- */
   const parseBanner = (b) => {

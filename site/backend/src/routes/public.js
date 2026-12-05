@@ -15,6 +15,7 @@ import { fire, notifyOrderStatus } from '../notify.js'
 import { priceCart, parseBuyerInfo, discountFor } from '../pricing.js'
 import { activeCampaigns } from '../campaigns.js'
 import { parseSubscription, subscribe, unsubscribe as pushUnsubscribe } from '../push.js'
+import * as wallet from '../wallet.js'
 import { quoteShipping, shippingCostFor, trackShipment, SHIP_METHODS } from '../shipping.js'
 import { hashPassword, verifyPassword, signToken, pwStamp } from '../auth.js'
 
@@ -186,6 +187,18 @@ export function registerPublic(r, { db, config, needUser, providers }) {
   r.post('/api/push/subscribe', needUser, async (ctx) => subscribe(db, ctx.user.id, parseSubscription(ctx.body)))
   r.post('/api/push/unsubscribe', needUser, async (ctx) => { pushUnsubscribe(db, ctx.user.id, v.obj(ctx.body).endpoint); return { ok: true } })
 
+  // کارت ۶.۷ — کیف پول: مانده و دفتر تراکنش کاربر + استفاده از کارت هدیه
+  r.get('/api/wallet/mine', needUser, async ({ user }) => {
+    const balance = await wallet.balanceFor(db, user.id)
+    const transactions = await db.prepare(`SELECT id, order_id AS "orderId", delta, reason, note, code, created_at AS "createdAt" FROM wallet_transactions WHERE user_id = ? ORDER BY id DESC LIMIT 100`).all(user.id)
+    return { balance, enabled: (await getSettings(db)).walletEnabled, transactions }
+  })
+  r.post('/api/gift-cards/redeem', needUser, async (ctx) => {
+    const code = v.str(v.obj(ctx.body).code, 'code', { min: 4, max: 40, label: 'کد کارت هدیه' })
+    const r = await wallet.redeemGiftCard(db, ctx.user.id, code)
+    return { ok: true, amount: r.amount, balance: await wallet.balanceFor(db, ctx.user.id) }
+  })
+
   /* ---------- سفارش ---------- */
   // کارت ۴.۷ — پیش‌نمایش هزینهٔ ارسال (پست/تیپاکس/باربری/تحویل حضوری) از ارائه‌دهندهٔ قابل تعویض.
   // مبلغ نهایی هنگام ثبت سفارش دوباره سمت سرور محاسبه می‌شود؛ اینجا فقط پیش‌نمایش است.
@@ -274,10 +287,21 @@ export function registerPublic(r, { db, config, needUser, providers }) {
         if (pointsUsed > maxPoints) throw new HttpError(400, `حداکثر ${maxPoints.toLocaleString('fa-IR')} امتیاز برای این سفارش قابل استفاده است.`, { points: 'بیش از سقف یا مانده' })
         pointsDiscount = pointsUsed * rules.value
       }
+      // کارت ۶.۷ — پرداخت با کیف پول: فقط کاربرِ واردشده و فقط با سوییچ تنظیمات؛
+      // سقف = ماندهٔ کیف پول و مبلغِ کالاها پس از تخفیف‌ها (ارسال با کیف پول پوشش داده نمی‌شود).
+      let walletUsed = 0
+      if (ctx.user && Number(b.wallet) > 0) {
+        if (!stAll.walletEnabled) throw new HttpError(400, 'پرداخت با کیف پول فعال نیست.', { wallet: 'غیرفعال' })
+        const balance = await wallet.balanceFor(db, ctx.user.id)
+        const payable = Math.max(0, subtotal - discount - tierDiscount - pointsDiscount)
+        const maxWallet = Math.min(balance, payable)
+        walletUsed = v.int(b.wallet, 'wallet', { min: 1, max: 1_000_000_000, label: 'مبلغ کیف پول' })
+        walletUsed = Math.min(walletUsed, maxWallet) // درخواستِ بیش از مانده/سقف بی‌صدا به همان سقف محدود می‌شود
+      }
       const st = await getSettings(db)
       // هزینهٔ ارسال سمت سرور و از ارائه‌دهندهٔ ارسال گرفته می‌شود (کارت ۴.۷)؛ مقدارِ ارسالیِ کلاینت هرگز ملاک نیست.
       const shipping = await shippingCostFor({ db, config, providers }, { subtotal, shipMethod, province, city: customer.city })
-      total = subtotal - discount - tierDiscount - pointsDiscount + shipping
+      total = subtotal - discount - tierDiscount - pointsDiscount - walletUsed + shipping
       if (payment === 'online' && !st.onlinePayment) throw new HttpError(400, 'پرداخت آنلاین فعال نیست.', { payment: 'پرداخت آنلاین فعال نیست.' })
       if (payment === 'installment') {
         if (!st.installmentPayment) throw new HttpError(400, 'پرداخت اقساطی فعال نیست.', { payment: 'پرداخت اقساطی فعال نیست.' })
@@ -293,10 +317,15 @@ export function registerPublic(r, { db, config, needUser, providers }) {
         await db.prepare('UPDATE orders SET points_redeemed = ? WHERE id = ?').run(pointsUsed, id)
         await loyalty.insertTx(db, { userId: ctx.user.id, orderId: id, delta: -pointsUsed, reason: 'redeem_order', note: `استفاده در سفارش ${code}` })
       }
+      // کارت ۶.۷ — کسر کیف پول در دفترکل (داخل همان تراکنش سفارش)
+      if (walletUsed > 0) {
+        await db.prepare('UPDATE orders SET wallet_used = ? WHERE id = ?').run(walletUsed, id)
+        await wallet.insertTx(db, { userId: ctx.user.id, orderId: id, delta: -walletUsed, reason: 'order_payment', note: `پرداخت سفارش ${code}` })
+      }
       const ins = db.prepare('INSERT INTO order_items (order_id, product_id, variant_id, name, price, qty) VALUES (?, ?, ?, ?, ?, ?)')
       for (const l of lines) await ins.run(id, l.productId, l.variantId, l.name, l.price, l.qty)
       if (mvIds.length) await db.prepare(`UPDATE stock_movements SET order_id = ? WHERE id IN (${mvIds.map(() => '?').join(',')})`).run(id, ...mvIds)
-      const result = { id, code, total, subtotal, shipping, discount, coupon: couponCode, tierDiscount, pointsUsed, pointsDiscount, status: 'pending', payment, paymentStatus: 'pending', installmentMonths }
+      const result = { id, code, total, subtotal, shipping, discount, coupon: couponCode, tierDiscount, pointsUsed, pointsDiscount, walletUsed, status: 'pending', payment, paymentStatus: 'pending', installmentMonths }
       if (key) await db.prepare('UPDATE idempotency_keys SET result = ? WHERE key = ?').run(JSON.stringify(result), key)
       return { result }
     })

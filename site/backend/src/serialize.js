@@ -43,6 +43,7 @@ export const serializeOrder = (o, items) => ({
   shipping: o.shipping || 0, discount: o.discount || 0, coupon: o.coupon || '', subtotal: o.total - (o.shipping || 0) + (o.discount || 0),
   // کارت ۶.۱ — امتیاز مصرف‌شده در این سفارش (۰ = بدون امتیاز)
   pointsRedeemed: o.points_redeemed || 0,
+  walletUsed: o.wallet_used || 0,
   // کارت ۶.۲ — تخفیف پلکانی این سفارش
   tierDiscount: o.tier_discount || 0,
   paymentStatus: o.payment_status || 'pending', paymentRef: o.payment_ref || undefined, paidAt: o.paid_at || undefined, installmentMonths: o.installment_months ?? undefined,

@@ -3,7 +3,7 @@ import { Container, PageTitle, Button } from '../components/ui/index.jsx'
 import { Link, useRouter } from '../router.jsx'
 import { useAuth } from '../context/AuthContext.jsx'
 import { api } from '../api/client.js'
-import { formatPrice, toFa } from '../utils/format.js'
+import { formatPrice, toFa, faDateTime } from '../utils/format.js'
 import OrderDetails, { statusFa } from '../components/shop/OrderDetails.jsx'
 import { useData } from '../context/DataContext.jsx'
 
@@ -344,6 +344,50 @@ function PushOptIn() {
         : state === 'denied'
           ? <p className="text-[13px] text-primary">اجازهٔ اعلان در مرورگر رد شده است؛ از تنظیمات مرورگر می‌توانید دوباره فعال کنید.</p>
           : <Button disabled={busy} onClick={on}>دریافت اعلان‌ها</Button>}
+    </div>
+  )
+}
+
+// کارت ۶.۷ — کیف پول: مانده (فقط از دفتر تراکنش)، شارژ با کارت هدیه و تاریخچه
+const WALLET_FA = { gift_card: 'شارژ با کارت هدیه', order_payment: 'پرداخت سفارش', order_refund: 'بازگشت (لغو سفارش)', admin_adjust: 'اصلاح پشتیبانی' }
+function WalletSection() {
+  const { token } = useAuth()
+  const [data, setData] = useState(null)
+  const [code, setCode] = useState('')
+  const [msg, setMsg] = useState(null)
+  const load = () => api('/api/wallet/mine', { token }).then(setData).catch(() => {})
+  useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const redeem = async (e) => {
+    e.preventDefault(); setMsg(null)
+    try {
+      const r = await api('/api/gift-cards/redeem', { method: 'POST', token, body: { code: code.trim() } })
+      setMsg({ ok: true, t: `${formatPrice(r.amount)} به کیف پول اضافه شد.` }); setCode(''); load()
+    } catch (x) { setMsg({ t: x.details?.code || x.message }) }
+  }
+  if (!data?.enabled) return null
+  return (
+    <div className={card}>
+      <h2 id="wl" className="mb-3 border-s-4 border-ink ps-2 text-[15px] font-semibold">کیف پول</h2>
+      <p className="mb-3 text-[20px] font-bold">{formatPrice(data.balance)}</p>
+      <form onSubmit={redeem} className="mb-3 flex gap-2">
+        <input dir="ltr" value={code} onChange={(e) => setCode(e.target.value)} placeholder="GC-XXXXXXXXXXXX" className={`${inp} flex-1`} aria-label="کد کارت هدیه" />
+        <Button type="submit">شارژ</Button>
+      </form>
+      {msg && <p role={msg.ok ? 'status' : 'alert'} className={`mb-2 text-[13px] ${msg.ok ? 'text-green-700' : 'text-primary'}`}>{msg.t}</p>}
+      {data.transactions.length > 0 && (
+        <table className="w-full text-[12px]">
+          <thead><tr className="text-subtle"><th className="p-1 text-start">توضیح</th><th className="p-1">مبلغ</th><th className="p-1 text-end">تاریخ</th></tr></thead>
+          <tbody>
+            {data.transactions.slice(0, 10).map((t) => (
+              <tr key={t.id} className="border-t border-silver/60">
+                <td className="p-1">{WALLET_FA[t.reason] || t.reason}{t.note ? ` — ${t.note}` : ''}</td>
+                <td className={`p-1 text-center font-semibold ${t.delta > 0 ? 'text-green-700' : 'text-primary'}`}>{t.delta > 0 ? '+' : '−'}{formatPrice(Math.abs(t.delta))}</td>
+                <td className="p-1 text-end text-subtle">{faDateTime(t.createdAt)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   )
 }

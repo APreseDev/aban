@@ -1,6 +1,7 @@
 import { HttpError } from './http.js'
 import { applyWarehouseDelta, clearLedgerKey } from './warehouses.js'
 import { earnForOrder, settleRedemptionOnStatusChange, settleReferral } from './loyalty.js'
+import { settleWalletOnStatusChange } from './wallet.js'
 
 // موجودی عددی فقط برای محصول/مدلی پیگیری می‌شود که ستون stock آن خالی نیست (خالی = فقط «موجود/ناموجود»).
 // - محصول ساده: products.stock
@@ -121,4 +122,6 @@ export async function setOrderStatus(db, order, status) {
   // کارت ۶.۱ — امتیاز: اعطا با نخستین تحویل (یک‌بار برای هر سفارش)؛ بازگشت/کسر دوبارهٔ امتیاز مصرف‌شده با لغو/فعال‌شدن.
   if (status === 'delivered') { await earnForOrder(db, cur); await settleReferral(db, cur) }
   await settleRedemptionOnStatusChange(db, cur, status)
+  // کارت ۶.۷ — کیف پول: بازگشت/کسر دوبارهٔ مبلغ پرداخت‌شده با لغو/فعال‌شدن سفارش
+  await settleWalletOnStatusChange(db, cur, status)
 }

@@ -82,7 +82,7 @@ function Checkout({ items, opts, payable, onDone }) {
     if (Object.keys(n).length) { setMsg('لطفاً خطاهای فرم را اصلاح کنید.'); return }
     setBusy(true)
     try {
-      const body = { customer: { ...f, ...buyer }, shipMethod, payment, installmentMonths: payment === 'installment' ? months : undefined, coupon: coupon?.code || undefined, points: Number(points) > 0 ? Number(points) : undefined, items: items.map((i) => ({ productId: i.productId, variantId: i.variantId, qty: i.qty })) }
+      const body = { customer: { ...f, ...buyer }, shipMethod, payment, installmentMonths: payment === 'installment' ? months : undefined, coupon: coupon?.code || undefined, points: Number(points) > 0 ? Number(points) : undefined, wallet: Number(opts.wallet) > 0 ? Number(opts.wallet) : undefined, items: items.map((i) => ({ productId: i.productId, variantId: i.variantId, qty: i.qty })) }
       const sig = JSON.stringify(body)
       if (idem.current?.sig !== sig) idem.current = { sig, key: (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`) }
       const order = await api('/api/orders', { method: 'POST', token: token || undefined, body, timeout: 20000, headers: { 'Idempotency-Key': idem.current.key } })
@@ -222,8 +222,12 @@ export default function Cart() {
     if (!token) { setPtsInfo(null); return undefined }
     let off = false
     api('/api/points/mine', { token }).then((d) => { if (!off) setPtsInfo(d) }).catch(() => {})
+    api('/api/wallet/mine', { token }).then((d) => { if (!off && d.enabled) setWalletInfo(d) }).catch(() => {})
     return () => { off = true }
   }, [token])
+  // کارت ۶.۷ — پرداخت با کیف پول: فقط با سوییچ تنظیمات؛ سقف سمت سرور دوباره چک می‌شود
+  const [walletInfo, setWalletInfo] = useState(null)
+  const [wallet, setWallet] = useState(0)
   // کارت ۶.۲ — تخفیف پلکانی: نمایش پلهٔ برقرار و «فاصله تا پلهٔ بعدی» (محاسبهٔ نهایی همیشه سمت سرور)
   const tiers = String(site.tierDiscount || '').split(',').map((s) => s.trim()).filter(Boolean).map((s) => {
     const [min, pct] = s.split(':').map(Number)
@@ -254,11 +258,12 @@ export default function Cart() {
   const maxPts = ptsInfo && ptsValue > 0 ? Math.max(0, Math.min(ptsInfo.balance, Math.floor(((total - discount - tierDiscount) * ptsInfo.maxPercent) / 100 / ptsValue))) : 0
   const usedPts = Math.min(pts || 0, maxPts)
   const pointsDiscount = usedPts * ptsValue
+  const usedWallet = walletInfo ? Math.min(wallet || 0, walletInfo.balance, Math.max(0, total - discount - tierDiscount - pointsDiscount)) : 0
   const freeFrom = site.freeShippingFrom || 0
   // تا وقتی پیش‌نمایش نرخ نرسیده، همان منطق قدیمی (هزینهٔ پایهٔ تنظیمات) نمایش داده می‌شود
   const quoted = quotes?.offers?.find((o) => o.method === shipMethod && o.available !== false)
   const shipFee = quoted ? quoted.cost : (shipMethod === 'pickup' || (freeFrom > 0 && total >= freeFrom) ? 0 : site.shippingFee || 0)
-  const payable = total - discount - tierDiscount - pointsDiscount + shipFee
+  const payable = total - discount - tierDiscount - pointsDiscount - usedWallet + shipFee
 
   if (done) {
     const { order, customer, items: lines, expected } = done
@@ -316,6 +321,13 @@ export default function Cart() {
                   {cMsg && <p role="alert" className="text-[12px] text-primary">{cMsg}</p>}
                 </form>
               )}
+              {online && walletInfo && walletInfo.balance > 0 && (
+                <div className="space-y-1">
+                  <label htmlFor="wlt" className="block text-[13px] font-medium">پرداخت با کیف پول (مانده: {formatPrice(walletInfo.balance)})</label>
+                  <input id="wlt" type="number" min="0" max={walletInfo.balance} value={wallet} onChange={(e) => setWallet(Math.max(0, Math.min(Number(e.target.value) || 0, walletInfo.balance)))} className={inp} />
+                  <p className="text-[12px] text-muted">مبلغ مصرفی با مانده و سقف سفارش محدود می‌شود؛ هزینهٔ ارسال با کیف پول پوشش داده نمی‌شود.</p>
+                </div>
+              )}
               {online && ptsInfo && ptsValue > 0 && (
                 <div className="space-y-1">
                   <label htmlFor="pts" className="block text-[13px] font-medium">استفاده از امتیاز (مانده: {toFa(ptsInfo.balance)})</label>
@@ -330,6 +342,7 @@ export default function Cart() {
                 {discount > 0 && <div className="flex justify-between text-green-700"><dt>تخفیف</dt><dd>−{formatPrice(discount)}</dd></div>}
                 {tierDiscount > 0 && <div className="flex justify-between text-green-700"><dt>تخفیف پلکانی ({toFa(tier.pct)}٪)</dt><dd>−{formatPrice(tierDiscount)}</dd></div>}
                 {pointsDiscount > 0 && <div className="flex justify-between text-green-700"><dt>امتیاز ({toFa(usedPts)})</dt><dd>−{formatPrice(pointsDiscount)}</dd></div>}
+                {usedWallet > 0 && <div className="flex justify-between text-green-700"><dt>کیف پول</dt><dd>−{formatPrice(usedWallet)}</dd></div>}
                 <div className="flex justify-between"><dt>هزینه ارسال ({quoted?.label || (shipMethod === 'pickup' ? 'تحویل حضوری' : 'ارسال')})</dt><dd className="text-end">{shipMethod === 'pickup' ? 'رایگان' : shipFee > 0 ? formatPrice(shipFee) : freeFrom > 0 && total >= freeFrom ? 'رایگان' : (site.shippingText || 'هنگام تأیید سفارش اعلام می‌شود')}</dd></div>
                 {quoted?.eta && shipFee > 0 && <p className="text-[12px] text-muted">زمان تقریبی تحویل: {quoted.eta}</p>}
                 {freeFrom > 0 && shipMethod !== 'pickup' && total < freeFrom && <p className="text-[12px] text-muted">با خرید {formatPrice(freeFrom - total)} بیشتر، ارسال رایگان می‌شود.</p>}
@@ -338,7 +351,7 @@ export default function Cart() {
               {online ? (
                 legacy ? <p role="alert" className="text-[13px] text-primary">برخی کالاهای سبد قدیمی‌اند؛ لطفاً سبد را خالی و دوباره اضافه کنید.</p>
                   : soldOut.length ? <p role="alert" className="text-[13px] text-primary">کالای ناموجود در سبد است؛ برای ادامه آن را حذف کنید.</p>
-                  : <Checkout items={items} payable={payable} opts={{ shipMethod, setShipMethod, payment, setPayment, coupon, subtotal: total, quotes, setQuotes, points: usedPts }} onDone={(o, customer, extra) => { setDone({ order: o, customer, items, payment, expected: payable, ...extra }); dispatch({ type: 'clear' }) }} />
+                  : <Checkout items={items} payable={payable} opts={{ shipMethod, setShipMethod, payment, setPayment, coupon, subtotal: total, quotes, setQuotes, points: usedPts, wallet: usedWallet }} onDone={(o, customer, extra) => { setDone({ order: o, customer, items, payment, expected: payable, ...extra }); dispatch({ type: 'clear' }) }} />
               ) : (
                 <>
                   <Button className="w-full" disabled>ثبت سفارش (در دسترس نیست)</Button>

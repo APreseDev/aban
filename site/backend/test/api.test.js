@@ -2048,14 +2048,14 @@ async function makeStaff(db, config) {
   return out
 }
 
-test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۹۷×۶)', async (t) => {
+test('G1: ماتریس مجوزها همهٔ مسیرها و متدهای /api/admin را پوشش می‌دهد (۱۰۲×۶)', async (t) => {
   const { call, close, db, config, routes } = await boot(); t.after(close)
   const staff = await makeStaff(db, config)
 
   // ۱) پوشش ثبت: هر مسیرِ ثبت‌شدهٔ /api/admin دقیقاً یک مجوزِ صریح دارد (مسیرِ بدون مجوز = خطا در همین تست)
   const registered = routes.filter((r) => r.path.startsWith('/api/admin')).map((r) => `${r.method} ${r.path}`).sort()
   const mapped = Object.keys(ROUTE_PERMISSIONS).sort()
-  assert.equal(registered.length, 97, `تعداد مسیرهای /api/admin باید ۹۷ باشد؛ الان ${registered.length} است`)
+  assert.equal(registered.length, 102, `تعداد مسیرهای /api/admin باید ۱۰۲ باشد؛ الان ${registered.length} است`)
   assert.deepEqual(mapped, registered, 'ROUTE_PERMISSIONS باید یک‌به‌یک با مسیرهای ثبت‌شده برابر باشد (نه کم، نه زیاد)')
   for (const [k, perm] of Object.entries(ROUTE_PERMISSIONS)) assert.ok(PERMISSIONS[perm], `مجوز ناشناخته برای ${k}: ${perm}`)
 
@@ -2928,4 +2928,62 @@ test('G17: اعلان وب (۶.۵) — اشتراک/لغو، ارسال گروه
   const r2 = (await call('POST', '/api/admin/push/send', { token: admin, body: { title: 'دوم', body: 'بدون گیرنده' } })).json
   assert.equal(r2.total, 0)
   assert.equal((await call('POST', '/api/admin/push/send', { token: admin, body: { title: 'x', body: 'کمتر از حد' } })).status, 400, 'عنوان کوتاه رد می‌شود')
+})
+
+// گام ۱۸ (کارت ۶.۷) — کیف پول و کارت هدیه: دفترکل، کد یکتا، انقضا، کنترل تقلب، پرداخت سفارش، لغو/بازگشت
+test('G18: کیف پول و کارت هدیه (۶.۷) — شارژ با کد، پرداخت سفارش، لغو/بازگشت، اصلاح مدیر با ردپا', async (t) => {
+  const { call, close, db } = await boot(); t.after(close)
+  const admin = await adminLogin(call)
+  const patch = (id, status) => call('PATCH', `/api/admin/orders/${id}`, { token: admin, body: { status } })
+  const p = await db.prepare("SELECT id, price FROM products WHERE slug = 'mock-faucet-black' AND in_stock = 1").get()
+  const u = await call('POST', '/api/auth/register', { body: { name: 'کیف‌پولی', phone: '09384440000', password: 'Secret1234' } })
+  const uid = u.json.user.id
+
+  // ۱) ساخت کارت هدیه توسط مدیر: کدهای یکتا با پیشوند GC-
+  const created = (await call('POST', '/api/admin/gift-cards', { token: admin, body: { amount: 500_000, count: 2 } })).json
+  assert.equal(created.codes.length, 2)
+  assert.ok(created.codes.every((c) => /^GC-[A-HJ-NP-Z2-9]{12}$/.test(c)))
+  const [codeA, codeB] = created.codes
+  assert.ok((await call('GET', '/api/admin/gift-cards', { token: admin })).json.items.every((c) => c.redeemedBy === null))
+
+  // ۲) استفاده از کارت هدیه: نیازمند ورود؛ کد بزرگ/کوچک مهم نیست؛ مانده = جمع دلتاها
+  assert.equal((await call('POST', '/api/gift-cards/redeem', { body: { code: codeA } })).status, 401)
+  assert.equal((await call('POST', '/api/gift-cards/redeem', { token: u.json.token, body: { code: codeA.toLowerCase() } })).json.amount, 500_000)
+  assert.equal((await call('GET', '/api/wallet/mine', { token: u.json.token })).json.balance, 500_000)
+  assert.equal((await call('POST', '/api/gift-cards/redeem', { token: u.json.token, body: { code: codeA } })).status, 409, 'کارت تک‌مصرف است')
+  assert.equal((await call('POST', '/api/gift-cards/redeem', { token: u.json.token, body: { code: 'GC-NOPE12345678' } })).status, 404, 'کد ناموجود')
+
+  // ۳) کارت منقضی استفاده نمی‌شود
+  const expired = (await call('POST', '/api/admin/gift-cards', { token: admin, body: { amount: 100_000, expiresAt: '2020-01-01T00:00:00Z' } })).json.codes[0]
+  assert.equal((await call('POST', '/api/gift-cards/redeem', { token: u.json.token, body: { code: expired } })).status, 400)
+
+  // ۴) پرداخت سفارش با کیف پول: سوییچ خاموش → ۴۰۰؛ روشن → کسر از مانده و ثبت در دفتر
+  assert.equal((await call('PUT', '/api/admin/settings', { token: admin, body: { walletEnabled: true } })).status, 200)
+  const o1 = (await call('POST', '/api/orders', { token: u.json.token, body: { customer, items: [{ productId: p.id, qty: 1 }], wallet: p.price } })).json
+  assert.equal(o1.walletUsed, Math.min(500_000, p.price), 'کیف پول تا سقف مبلغ کالاها مصرف شد')
+  assert.equal(o1.total, p.price + o1.shipping - o1.walletUsed)
+  assert.equal((await call('GET', '/api/wallet/mine', { token: u.json.token })).json.balance, 500_000 - o1.walletUsed)
+  // درخواستِ بیش از مانده/سقف بی‌صدا به همان سقف محدود می‌شود (اینجا مانده صفر شده → استفاده ۰)
+  const o2 = (await call('POST', '/api/orders', { token: u.json.token, body: { customer, items: [{ productId: p.id, qty: 1 }], wallet: 10_000_000 } })).json
+  assert.equal(o2.walletUsed, 0, 'مانده صفر است؛ هیچ مقداری از کیف پول کسر نمی‌شود')
+
+  // ۵) لغو → بازگشت به کیف پول؛ فعال‌شدن دوباره → کسر دوباره؛ بدون ردیف تکراری
+  await patch(o1.id, 'cancelled')
+  const afterCancel = (await call('GET', '/api/wallet/mine', { token: u.json.token })).json.balance
+  assert.equal(afterCancel, 500_000, 'بازگشت کامل مبلغ مصرف‌شده')
+  assert.equal((await patch(o1.id, 'confirmed')).status, 200)
+  assert.equal((await call('GET', '/api/wallet/mine', { token: u.json.token })).json.balance, 500_000 - o1.walletUsed, 'کسر دوباره با فعال‌شدن')
+  assert.equal((await db.prepare("SELECT count(*) AS n FROM wallet_transactions WHERE order_id = ? AND reason = 'order_refund'").get(o1.id)).n, 1, 'فقط یک بازگشت')
+
+  // ۶) اصلاح دستی مدیر: همیشه با ردیف دفتر و یادداشت؛ کسرِ بیش از مانده ۴۰۰ است
+  const adj = (await call('POST', `/api/admin/users/${uid}/wallet`, { token: admin, body: { delta: 250_000, note: 'هدیهٔ پشتیبانی' } })).json
+  assert.equal(adj.balance, 500_000 - o1.walletUsed + 250_000)
+  assert.equal((await call('POST', `/api/admin/users/${uid}/wallet`, { token: admin, body: { delta: -99_000_000 } })).status, 400)
+  const mine = (await call('GET', `/api/admin/users/${uid}/wallet`, { token: admin })).json
+  assert.equal(mine.balance, adj.balance)
+  assert.ok(mine.transactions.some((x) => x.reason === 'admin_adjust' && x.note === 'هدیهٔ پشتیبانی'))
+  // حذف کارت استفاده‌شده ممکن نیست
+  const used = (await db.query('SELECT id FROM gift_cards WHERE redeemed_by IS NOT NULL LIMIT 1')).rows[0]
+  const delRes = await call('DELETE', `/api/admin/gift-cards/${used.id}`, { token: admin })
+  assert.equal(delRes.status, 404)
 })

@@ -61,6 +61,7 @@ export default function Settings({ token, toast, onChanged }) {
         <Field label="پله‌های تخفیف پلکانی" error={errs.tierDiscount} hint="قیمت‌ها به تومان؛ از «حداقل:درصد» با کاما، مثلاً 2000000:3,5000000:5 — خالی = خاموش. بالاترین پلهٔ برقرار اعمال می‌شود."><Input dir="ltr" value={f.tierDiscount ?? ''} onChange={set('tierDiscount')} placeholder="2000000:3,5000000:5" /></Field>
         <h2 className="border-t border-silver pt-3 text-[14px] font-semibold sm:col-span-2">پیام تبلیغاتی (کارت ۶.۴)</h2>
         <div className="sm:col-span-2"><Check label="ارسال پیام تبلیغاتی فعال باشد (فقط برای مشتریانی که رضایت داده‌اند)" checked={!!f.marketingEnabled} onChange={(e) => setF({ ...f, marketingEnabled: e.target.checked })} /></div>
+        <div className="sm:col-span-2"><Check label="پرداخت با کیف پول فعال باشد (شارژ فقط با کارت هدیه از پنل)" checked={!!f.walletEnabled} onChange={(e) => setF({ ...f, walletEnabled: e.target.checked })} /></div>
         <div className="sm:col-span-2"><Field label="قالب پیش‌فرض پیام" error={errs.marketingTemplate} hint="متغیرها: {{name}} نام مشتری، {{site}} نام فروشگاه، {{unsubscribe}} پیوند لغو عضویت. خالی = بدون قالب پیش‌فرض."><Textarea rows={3} value={f.marketingTemplate ?? ''} onChange={set('marketingTemplate')} /></Field></div>
         <h2 className="border-t border-silver pt-3 text-[14px] font-semibold sm:col-span-2">پرداخت</h2>
         <div><Check label="پرداخت آنلاین فعال باشد" checked={!!f.onlinePayment} onChange={(e) => setF({ ...f, onlinePayment: e.target.checked })} /></div>

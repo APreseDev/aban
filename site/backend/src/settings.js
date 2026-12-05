@@ -38,6 +38,8 @@ export const DEFAULTS = {
   // کارت ۶.۴ — پیامک/ایمیل تبلیغاتی: کل سوییچ خاموش = هیچ ارسال تبلیغاتی‌ای ممکن نیست (حتی برای رضایت‌دارها).
   // marketingTemplate قالب پیش‌فرض با متغیرهای {{name}} و {{site}} و {{unsubscribe}}.
   marketingEnabled: false, marketingTemplate: '',
+  // کارت ۶.۷ — کیف پول: خاموش = پرداخت با کیف پول و نمایش آن در سبد غیرفعال است (شارژ با کارت هدیه هم فقط از پنل).
+  walletEnabled: false,
 }
 const MAX = { name: 60, tagline: 160, founded: 20, address: 300, hours: 120, phone1: 20, phone2: 20, email: 100, footerText: 600, aboutText: 3000, shippingText: 200, faqText: 6000, rulesText: 6000, privacyText: 6000, sellerName: 120, sellerRegNo: 30, gaMeasurementId: 30, gscVerification: 200, pointsPerToman: 9, pointsValue: 9, pointsMaxPercent: 3, pointsExpiryDays: 5, referralRewardReferrer: 9, referralRewardReferee: 9, referralMinOrderTotal: 12, tierDiscount: 200, marketingTemplate: 2000 }
 

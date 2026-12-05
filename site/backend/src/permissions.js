@@ -73,6 +73,11 @@ export const PERMISSIONS = {
   'marketing.send': ['sales'],
   // اعلان وب (کارت ۶.۵): فقط به اشتراک‌های دارای اجازهٔ کاربر
   'push.send': ['sales', 'content'],
+  // کیف پول و کارت هدیه (کارت ۶.۷): مشاهده با فروش/مالی، اصلاح مانده فقط مالی، کارت هدیه با فروش
+  'wallet.read': ['sales', 'finance'],
+  'wallet.adjust': ['finance'],
+  'giftcard.read': ['sales'],
+  'giftcard.write': ['sales'],
   // کاربران و همکاران
   'user.read': ['sales', 'support'],
   'user.reset': [],
@@ -97,7 +102,7 @@ export const PERMISSIONS = {
 /** مجوزهایی که مسیرِ HTTP ندارند و فقط روی داده اعمال می‌شوند (برای تست پوشش) */
 export const DATA_PERMISSIONS = new Set(['pii.customer'])
 
-/** «متد مسیر» → مجوزِ صریح. همهٔ ۹۷ مسیرِ /api/admin باید اینجا باشند (تست G1). */
+/** «متد مسیر» → مجوزِ صریح. همهٔ ۱۰۲ مسیرِ /api/admin باید اینجا باشند (تست G1). */
 export const ROUTE_PERMISSIONS = {
   // admin.js — محصولات، کاتالوگ، رسانه
   'POST /api/admin/products': 'product.write',
@@ -177,6 +182,12 @@ export const ROUTE_PERMISSIONS = {
   'GET /api/admin/marketing/sends/:id': 'marketing.read',
   // کارت ۶.۵ — اعلان وب
   'POST /api/admin/push/send': 'push.send',
+  // کارت ۶.۷ — کیف پول و کارت هدیه
+  'GET /api/admin/users/:id/wallet': 'wallet.read',
+  'POST /api/admin/users/:id/wallet': 'wallet.adjust',
+  'GET /api/admin/gift-cards': 'giftcard.read',
+  'POST /api/admin/gift-cards': 'giftcard.write',
+  'DELETE /api/admin/gift-cards/:id': 'giftcard.write',
   // کارت ۴.۹ — مدیریت چند انبار
   'GET /api/admin/warehouses': 'warehouse.read',
   'GET /api/admin/warehouses/:id/stock': 'warehouse.read',
