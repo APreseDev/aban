@@ -18,7 +18,7 @@ const sizes = {
 }
 
 export function Button({ variant = 'primary', size = 'md', to, className = '', children, ...rest }) {
-  const cls = `inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors duration-200 ease-[ease] disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${sizes[size]} ${className}`
+  const cls = `btn-hover inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors duration-200 ease-[ease] disabled:cursor-not-allowed disabled:opacity-50 ${variants[variant]} ${sizes[size]} ${className}`
   if (to) return <Link to={to} className={cls} {...rest}>{children}</Link>
   return <button type="button" className={cls} {...rest}>{children}</button>
 }

@@ -33,9 +33,9 @@ export default function ProductCard({ p, as: H = 'h3' }) {
   const low = p.inStock ? (p.variants ? variantsLowStock(p, th) : lowStockText(p.stock, th)) : ''
   const cat = findCategory(p.category)
   return (
-    <article className="group flex flex-col overflow-hidden rounded-lg border border-silver/70 bg-white transition-shadow duration-200 hover:shadow-raised">
+    <article className="card-hover group flex flex-col overflow-hidden rounded-lg border border-silver/70 bg-white">
       <Link to={`/product/${p.slug}/`} className="block">
-        <div className="relative">
+        <div className="img-zoom relative">
           <ProductImage src={p.image} alt={p.name} />
           {!hasPriceRange(p) && discountPercent(p) > 0 && p.inStock && <span className="absolute start-2 top-2"><Badge tone="brand">{toFa(discountPercent(p))}٪ تخفیف</Badge></span>}
         </div>

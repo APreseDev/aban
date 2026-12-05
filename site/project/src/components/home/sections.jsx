@@ -19,7 +19,7 @@ export function CategoryStrip() {
       <Container>
         <Carousel label="دسته‌بندی‌ها">
           {categories.map((c) => (
-            <Link key={c.slug} to={categoryPath(c.slug)} className="group w-[140px] shrink-0 snap-start rounded-lg border border-silver/60 border-b-[3px] border-b-primary bg-white px-3 pb-3 pt-4 text-center transition-shadow duration-200 hover:shadow-raised sm:w-[150px]">
+            <Link key={c.slug} to={categoryPath(c.slug)} className="group w-[140px] shrink-0 snap-start rounded-lg border border-silver/60 border-b-[3px] border-b-primary bg-white px-3 pb-3 pt-4 text-center card-hover sm:w-[150px]">
               {c.image ? <img src={assetUrl(c.image)} alt="" loading="lazy" className="mx-auto mb-3 h-[70px] w-full object-contain" /> : <div className="mx-auto mb-3 grid h-[70px] place-items-center text-silver" aria-hidden>
                 <svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="4" /><circle cx="9" cy="9" r="1.5" /><path d="m21 15-5-5L5 21" /></svg>
               </div>}
@@ -46,7 +46,7 @@ export function PromoStrip() {
           </div>
           <Carousel label="تخفیف‌های ویژه" className="min-w-0 flex-1">
             {sale.map((p) => (
-              <Link key={p.id} to={`/product/${p.slug}/`} className="flex w-[260px] shrink-0 snap-start items-center gap-3 rounded-lg bg-white p-2 transition-shadow duration-200 hover:shadow-raised">
+              <Link key={p.id} to={`/product/${p.slug}/`} className="flex w-[260px] shrink-0 snap-start items-center gap-3 rounded-lg bg-white p-2 card-hover">
                 <ProductImage className="w-[84px] shrink-0 rounded-md" src={p.image} alt={p.name} />
                 <div className="min-w-0">
                   <p className="line-clamp-2 text-[12px] leading-5">{p.name}</p>
@@ -75,7 +75,7 @@ const tones = {
 
 function PanelCard({ p, cta }) {
   return (
-    <Link to={`/product/${p.slug}/`} className="relative flex w-[165px] shrink-0 snap-start flex-col rounded-lg bg-white p-2 transition-shadow duration-200 hover:shadow-raised sm:w-[190px]">
+    <Link to={`/product/${p.slug}/`} className="relative flex w-[165px] shrink-0 snap-start flex-col rounded-lg bg-white p-2 card-hover sm:w-[190px]">
       <ProductImage className="rounded-md" fit="contain" src={p.image} alt={p.name} />
       <h3 className="mt-2 line-clamp-2 min-h-[44px] text-[13px] font-normal leading-[22px]">{p.name}</h3>
       <div className="mt-auto flex flex-col items-end pt-2 text-[13px]">
@@ -150,7 +150,7 @@ export function BrandStrip() {
           </div>
           <Carousel label="برندها" className="min-w-0 flex-1">
             {brandList.slice(0, 14).map((b) => (
-              <Link key={b.name} to={`/shop/?brand=${encodeURIComponent(b.name)}`} dir="ltr" aria-label={b.name} className="grid h-[72px] w-[140px] shrink-0 snap-start place-items-center rounded-lg bg-white px-2 text-center text-[14px] font-semibold text-graphite transition-shadow duration-200 hover:shadow-raised sm:w-[160px]">
+              <Link key={b.name} to={`/shop/?brand=${encodeURIComponent(b.name)}`} dir="ltr" aria-label={b.name} className="grid h-[72px] w-[140px] shrink-0 snap-start place-items-center rounded-lg bg-white px-2 text-center text-[14px] font-semibold text-graphite card-hover sm:w-[160px]">
                 {b.logo ? <img src={assetUrl(b.logo)} alt={b.name} loading="lazy" className="max-h-[56px] w-full object-contain" /> : b.name}
               </Link>
             ))}
@@ -204,7 +204,7 @@ export function FeaturedBox({ title = 'پیشنهادهای ویژه آبان' }
           <h2 className="absolute -top-4 start-1/2 -translate-x-1/2 whitespace-nowrap border-x-2 border-primary bg-white px-4 text-[15px] font-semibold text-primary rtl:translate-x-1/2">{title}</h2>
           <div className="grid gap-3 md:grid-cols-3">
             {items.map((p) => (
-              <article key={p.id} className="rounded-xl bg-white p-3 shadow-raised">
+              <article key={p.id} className="card-hover rounded-xl bg-white p-3 shadow-raised">
                 <Link to={`/product/${p.slug}/`} className="block">
                   <ProductImage className="aspect-[16/10] rounded-lg" src={p.image} alt={p.name} />
                   <h3 className="mt-3 text-[15px] font-medium">{p.name}</h3>

@@ -23,9 +23,9 @@ export default function ShopCard({ p }) {
   const th = site.lowStockThreshold ?? 5
   const low = p.variants ? variantsLowStock(p, th) : lowStockText(p.stock, th) // «تنها ۳ عدد در انبار باقی مانده»
   return (
-    <article className={`group relative flex flex-col rounded-lg bg-white p-2 transition-[border-color,box-shadow] duration-200 ${out ? 'border-2 border-primary/40' : 'border border-silver/60 hover:border-primary hover:shadow-raised'}`}>
+    <article className={`card-hover group relative flex flex-col rounded-lg bg-white p-2 duration-200 ${out ? 'border-2 border-primary/40' : 'border border-silver/60 hover:border-primary'}`}>
       <Link to={`/product/${p.slug}/`} className="block">
-        <div className="relative">
+        <div className="img-zoom relative">
           <ProductImage className="rounded-md" src={p.image} alt={p.name} />
           {d > 0 && !out && <span className="absolute start-2 top-2 rounded-xs bg-primary px-1.5 text-[12px] leading-5 text-white">{toFa(d)}٪</span>}
         </div>

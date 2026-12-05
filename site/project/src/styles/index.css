@@ -47,6 +47,34 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 .no-scrollbar { scrollbar-width: none; }
 
+/* ─── افکت‌های هاور/اسکیل سبک ───
+   فقط transform / box-shadow / filter — هیچ انیمیشنی روی layout نیست.
+   شدت و مدت با متغیرهای زیر متمرکز و قابل تنظیم است؛ روی دستگاه‌های لمسی
+   (بدون hover واقعی) اعمال نمی‌شود و با prefers-reduced-motion خاموش است. */
+:root {
+  --fx-dur: 180ms;
+  --fx-ease: cubic-bezier(0.33, 1, 0.68, 1);
+  --fx-card-lift: -3px;
+  --fx-card-scale: 1.02;
+  --fx-img-scale: 1.05;
+  --fx-btn-scale: 1.01;
+  --fx-card-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
+}
+@media (hover: hover) {
+  .card-hover { transition: transform var(--fx-dur) var(--fx-ease), box-shadow var(--fx-dur) var(--fx-ease); }
+  .card-hover:hover { transform: translateY(var(--fx-card-lift)) scale(var(--fx-card-scale)); box-shadow: var(--fx-card-shadow); }
+  .img-zoom img { transition: transform calc(var(--fx-dur) + 70ms) var(--fx-ease); }
+  .img-zoom:hover img { transform: scale(var(--fx-img-scale)); }
+  .btn-hover { transition: transform var(--fx-dur) var(--fx-ease), filter var(--fx-dur) var(--fx-ease), background-color 200ms; }
+  .btn-hover:hover { transform: scale(var(--fx-btn-scale)); filter: brightness(1.06); }
+  .link-hover { transition: color var(--fx-dur) var(--fx-ease); }
+  .link-hover:hover { color: var(--color-primary); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-hover, .img-zoom img, .btn-hover, .link-hover { transition: none !important; }
+  .card-hover:hover, .img-zoom:hover img, .btn-hover:hover { transform: none !important; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
