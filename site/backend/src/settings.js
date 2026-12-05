@@ -26,8 +26,10 @@ export const DEFAULTS = {
   returnDays: 7, cartReminderHours: 2,
   // تخفیف قیمت ویژه (درصد) برای کاربران تأییدشدهٔ همکار / نصاب / پیمانکار (۰ = بدون تخفیف) و مدت گارانتی ثبت‌شده با سریال (ماه)
   discountPartner: 10, discountInstaller: 7, discountContractor: 5, warrantyMonths: 18,
+  // کارت ۵.۴ — تحلیل بازدید: خالی = غیرفعال. فقط با مقدارِ معتبرِ واقعی، اسکریپت گوگل در سایت بارگذاری می‌شود.
+  gaMeasurementId: '', gscVerification: '',
 }
-const MAX = { name: 60, tagline: 160, founded: 20, address: 300, hours: 120, phone1: 20, phone2: 20, email: 100, footerText: 600, aboutText: 3000, shippingText: 200, faqText: 6000, rulesText: 6000, privacyText: 6000, sellerName: 120, sellerRegNo: 30 }
+const MAX = { name: 60, tagline: 160, founded: 20, address: 300, hours: 120, phone1: 20, phone2: 20, email: 100, footerText: 600, aboutText: 3000, shippingText: 200, faqText: 6000, rulesText: 6000, privacyText: 6000, sellerName: 120, sellerRegNo: 30, gaMeasurementId: 30, gscVerification: 200 }
 
 export async function getSettings(db) {
   const out = { ...DEFAULTS }

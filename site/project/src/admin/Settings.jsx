@@ -46,6 +46,9 @@ export default function Settings({ token, toast, onChanged }) {
             <div className="text-muted">روش‌های پست/تیپاکس/باربری نرخ را از همین سرویس می‌گیرند؛ اگر در دسترس نباشد، «هزینه ارسال» بالا به‌عنوان نرخ پایه اعمال و در سبد به مشتری اعلام می‌شود. اتصال واقعی با متغیر <code dir="ltr">SHIPPING_PROVIDER</code> در <code dir="ltr">.env</code> انتخاب می‌شود.</div>
           </div>
         )}
+        <h2 className="border-t border-silver pt-3 text-[14px] font-semibold sm:col-span-2">تحلیل بازدید و سئو (کارت ۵.۴)</h2>
+        <Field label="شناسه گوگل آنالیتیکس" error={errs.gaMeasurementId} hint="مثل G-XXXXXXX. خالی = تحلیل بازدید غیرفعال و هیچ اسکریپتی بارگذاری نمی‌شود."><Input dir="ltr" value={f.gaMeasurementId ?? ''} onChange={set('gaMeasurementId')} placeholder="G-XXXXXXXXXX" /></Field>
+        <Field label="کد تأیید Search Console" error={errs.gscVerification} hint="محتوای متا google-site-verification. خالی = تزریق نمی‌شود."><Input dir="ltr" value={f.gscVerification ?? ''} onChange={set('gscVerification')} /></Field>
         <h2 className="border-t border-silver pt-3 text-[14px] font-semibold sm:col-span-2">پرداخت</h2>
         <div><Check label="پرداخت آنلاین فعال باشد" checked={!!f.onlinePayment} onChange={(e) => setF({ ...f, onlinePayment: e.target.checked })} /></div>
         <div><Check label="پرداخت اقساطی (دانا) فعال باشد" checked={!!f.installmentPayment} onChange={(e) => setF({ ...f, installmentPayment: e.target.checked })} /></div>
