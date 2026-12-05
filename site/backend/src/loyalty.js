@@ -2,6 +2,9 @@
 // دفترکل: هر تغییر امتیاز یک ردیف point_transactions است؛ مانده = جمع دلتاها به‌جز امتیازهای منقضی‌شده.
 // هیچ اصلاح دستیِ بدون ردپا وجود ندارد: کسب، مصرف، بازگشت لغو و انقضا همه ردیف دفتر می‌سازند.
 import { getSettings } from './settings.js'
+import { HttpError } from './http.js'
+import { isUnique } from './db.js'
+import crypto from 'node:crypto'
 
 // ماندهٔ فعلی کاربر: مثبت‌های منقضی حذف می‌شوند؛ منفی‌ها (مصرف) همیشه می‌مانند.
 export async function balanceFor(db, userId) {
@@ -58,4 +61,44 @@ export async function settleRedemptionOnStatusChange(db, cur, status) {
   } else if (cur.status === 'cancelled' && status !== 'cancelled') {
     await insertTx(db, { userId: cur.user_id, orderId: cur.id, delta: -cur.points_redeemed, reason: 'redeem_order', note: `کسر دوباره با فعال‌شدن سفارش ${cur.code || cur.id}` })
   }
+}
+
+/* ---------- کارت ۶.۲ — کد معرف ---------- */
+
+// الفبای بدون ابهام (بدون 0/O و 1/I) برای کد معرف
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+
+// کد معرف کاربر: یک‌بار ساخته و ماندگار می‌شود؛ فراخوانی دوباره همان کد را برمی‌گرداند.
+export async function ensureReferralCode(db, userId) {
+  const cur = await db.prepare('SELECT referral_code FROM users WHERE id = ?').get(userId)
+  if (cur?.referral_code) return cur.referral_code
+  for (let i = 0; i < 10; i++) {
+    const bytes = crypto.randomBytes(8)
+    let code = ''
+    for (let k = 0; k < 8; k++) code += CODE_ALPHABET[bytes[k] % CODE_ALPHABET.length]
+    try {
+      await db.prepare('UPDATE users SET referral_code = ? WHERE id = ? AND referral_code IS NULL').run(code, userId)
+      return code
+    } catch (e) { if (!isUnique(e)) throw e } // تصادم کد: دوباره بساز
+  }
+  throw new HttpError(500, 'ساخت کد معرف ناموفق بود.')
+}
+
+// پاداش معرفی: با نخستین سفارشِ تحویل‌شدهٔ مشتریِ معرفیشده، هم معرف و هم معرفیشده امتیاز می‌گیرند.
+// UNIQUE(referee_id) در دیتابیس تضمین می‌کند این پاداش هرگز دوبار پرداخت نشود.
+export async function settleReferral(db, order) {
+  if (!order.user_id) return
+  const u = await db.prepare('SELECT referred_by FROM users WHERE id = ?').get(order.user_id)
+  if (!u?.referred_by) return
+  const st = await getSettings(db)
+  const referrerPts = Math.max(0, Number(st.referralRewardReferrer) || 0)
+  const refereePts = Math.max(0, Number(st.referralRewardReferee) || 0)
+  if (!referrerPts && !refereePts) return
+  const minTotal = Math.max(0, Number(st.referralMinOrderTotal) || 0)
+  if (order.total < minTotal) return
+  const r = await db.prepare('INSERT INTO referral_rewards (referrer_id, referee_id, order_id, referrer_points, referee_points) VALUES (?, ?, ?, ?, ?) ON CONFLICT (referee_id) DO NOTHING')
+    .run(u.referred_by, order.user_id, order.id, referrerPts, refereePts)
+  if (!r.changes) return
+  if (referrerPts) await insertTx(db, { userId: u.referred_by, orderId: order.id, delta: referrerPts, reason: 'adjust', note: `پاداش معرفی مشتری جدید (سفارش ${order.code || order.id})` })
+  if (refereePts) await insertTx(db, { userId: order.user_id, orderId: order.id, delta: refereePts, reason: 'adjust', note: 'پاداش خوش‌آمدگویی خرید اول' })
 }

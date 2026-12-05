@@ -1,5 +1,5 @@
 import { HttpError } from './http.js'
-import { v } from './validate.js'
+import { v, normDigits } from './validate.js'
 import { getSettings } from './settings.js'
 
 // قیمت‌گذاری سبد سمت سرور (قیمت همیشه از دیتابیس خوانده می‌شود، نه از کلاینت) — مشترک بین «سفارش» و «پیش‌فاکتور».
@@ -49,6 +49,16 @@ export async function priceCart(db, rawItems, { requireStock = true, discountPer
 
 // هزینهٔ ارسال: تحویل حضوری و بالاتر از آستانهٔ ارسال رایگان = ۰
 export const shippingFor = (st, subtotal, shipMethod) => (shipMethod === 'pickup' || (st.freeShippingFrom > 0 && subtotal >= st.freeShippingFrom) ? 0 : st.shippingFee)
+
+// کارت ۶.۲ — تخفیف پلکانی: تنظیمات به شکل «حداقل‌تومان:درصد،…» (مثال: 2000000:3,5000000:5).
+// فقط بالاترین پلهٔ برقرار اعمال می‌شود؛ ورودی خراب نادیده گرفته می‌شود (هرگز سفارش را نمی‌شکند).
+export function parseTiers(text) {
+  return String(text || '').split(',').map((s) => s.trim()).filter(Boolean).map((s) => {
+    const [min, pct] = s.split(':').map((x) => Number(normDigits(x)))
+    return Number.isFinite(min) && min > 0 && Number.isFinite(pct) && pct > 0 && pct <= 50 ? { min, pct } : null
+  }).filter(Boolean).sort((a, b) => b.min - a.min)
+}
+export const tierFor = (tiers, subtotal) => tiers.find((t) => subtotal >= t.min) || null
 
 // اطلاعات اختیاری «خریدار حقوقی» برای فاکتور رسمی (شناسه‌ها فقط رقم)
 export function parseBuyerInfo(c) {

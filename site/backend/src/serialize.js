@@ -43,6 +43,8 @@ export const serializeOrder = (o, items) => ({
   shipping: o.shipping || 0, discount: o.discount || 0, coupon: o.coupon || '', subtotal: o.total - (o.shipping || 0) + (o.discount || 0),
   // کارت ۶.۱ — امتیاز مصرف‌شده در این سفارش (۰ = بدون امتیاز)
   pointsRedeemed: o.points_redeemed || 0,
+  // کارت ۶.۲ — تخفیف پلکانی این سفارش
+  tierDiscount: o.tier_discount || 0,
   paymentStatus: o.payment_status || 'pending', paymentRef: o.payment_ref || undefined, paidAt: o.paid_at || undefined, installmentMonths: o.installment_months ?? undefined,
   // کارت ۴.۸ — کد رهگیری مرسوله و زمان ارسال (ستون‌های اختیاریِ 011_tracking)
   trackingCode: o.tracking_code || undefined, trackingProvider: o.tracking_provider || undefined, shippedAt: o.shipped_at || undefined, deliveredAt: o.delivered_at || undefined,

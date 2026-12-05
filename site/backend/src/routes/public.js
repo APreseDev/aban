@@ -4,8 +4,9 @@ import { v, normDigits } from '../validate.js'
 import { PRODUCT_SELECT, variantsFor, serializeProduct, serializeOrder, serializeSlide, serializeBanner } from '../serialize.js'
 import { tx, isUnique } from '../db.js'
 import { publicSettings, getSettings } from '../settings.js'
-import { checkCoupon, useCoupon } from '../coupons.js'
+import { checkCoupon, useCoupon, normCode } from '../coupons.js'
 import * as loyalty from '../loyalty.js'
+import { parseTiers, tierFor } from '../pricing.js'
 import { adjustStock, setOrderStatus } from '../stock.js'
 import { buildSitemap, buildRobots } from '../sitemap.js'
 import { publicRate } from '../rate.js'
@@ -111,11 +112,22 @@ export function registerPublic(r, { db, config, needUser, providers }) {
     const password = v.password(b.password)
     if (await db.prepare('SELECT 1 AS x FROM users WHERE phone = ?').get(phone)) throw new HttpError(409, 'این شماره قبلاً ثبت شده است.', { phone: 'این شماره قبلاً ثبت شده است.' })
     const hash = await hashPassword(password)
+    // کارت ۶.۲ — کد معرف (اختیاری، فقط هنگام ثبت‌نام): معتبر باید باشد و معرف نمی‌تواند خودِ کاربر باشد
+    let referredBy = null
+    const refCode = String(b.referral ?? '').trim()
+    if (refCode) {
+      const ref = await db.prepare('SELECT id, phone FROM users WHERE referral_code = ?').get(normCode(refCode))
+      if (!ref) throw new HttpError(400, 'کد معرف معتبر نیست.', { referral: 'کد معرف معتبر نیست.' })
+      if (ref.phone === phone) throw new HttpError(400, 'کد معرف نمی‌تواند کد خودتان باشد.', { referral: 'کد معرف نامعتبر' })
+      referredBy = ref.id
+    }
     let id
-    try { id = Number((await db.prepare('INSERT INTO users (phone, name, password_hash) VALUES (?, ?, ?)').run(phone, name, hash)).lastInsertRowid) }
+    try { id = Number((await db.prepare('INSERT INTO users (phone, name, password_hash, referred_by) VALUES (?, ?, ?, ?)').run(phone, name, hash, referredBy)).lastInsertRowid) }
     catch (e) { if (isUnique(e)) throw new HttpError(409, 'این شماره قبلاً ثبت شده است.', { phone: 'این شماره قبلاً ثبت شده است.' }); throw e }
+    const created = await db.prepare('SELECT * FROM users WHERE id = ?').get(id)
+    await loyalty.ensureReferralCode(db, id)
     ctx.status = 201
-    return session(await db.prepare('SELECT * FROM users WHERE id = ?').get(id))
+    return session(created)
   })
 
   r.post('/api/auth/login', authLimit, async (ctx) => {
@@ -129,7 +141,7 @@ export function registerPublic(r, { db, config, needUser, providers }) {
     return session(u)
   })
 
-  r.get('/api/auth/me', needUser, ({ user }) => publicUser(user))
+  r.get('/api/auth/me', needUser, async (ctx) => ({ ...publicUser(ctx.user), referralCode: await loyalty.ensureReferralCode(db, ctx.user.id) }))
   r.patch('/api/auth/me', needUser, async (ctx) => {
     const name = v.str(v.obj(ctx.body).name, 'name', { max: 80, label: 'نام' })
     await db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, ctx.user.id)
@@ -225,12 +237,16 @@ export function registerPublic(r, { db, config, needUser, providers }) {
       }
       // کارت ۶.۱ — مصرف امتیاز: فقط کاربرِ واردشده؛ سمت سرور از دفترکل چک می‌شود؛
       // سقف تخفیف امتیاز درصدی از مبلغ کالاها پس از کد تخفیف است. مهمان: b.points نادیده گرفته می‌شود.
+      // کارت ۶.۲ — تخفیف پلکانی: بالاترین پلهٔ برقرار بر جمع کالاها (قبل از امتیاز و ارسال)
+      const stAll = await getSettings(db)
+      const tier = tierFor(parseTiers(stAll.tierDiscount), subtotal)
+      const tierDiscount = tier ? Math.floor((subtotal * tier.pct) / 100) : 0
       let pointsUsed = 0, pointsDiscount = 0
       if (ctx.user && Number(b.points) > 0) {
         const rules = await loyalty.rulesFor(db)
         if (!rules.value) throw new HttpError(400, 'امتیاز اکنون قابل استفاده نیست.', { points: 'غیرفعال' })
         const balance = await loyalty.balanceFor(db, ctx.user.id)
-        const cap = Math.floor(((subtotal - discount) * rules.maxPercent) / 100)
+        const cap = Math.floor(((subtotal - discount - tierDiscount) * rules.maxPercent) / 100)
         const maxPoints = Math.min(balance, Math.floor(cap / rules.value))
         pointsUsed = v.int(b.points, 'points', { min: 1, max: 1_000_000, label: 'امتیاز' })
         if (pointsUsed > maxPoints) throw new HttpError(400, `حداکثر ${maxPoints.toLocaleString('fa-IR')} امتیاز برای این سفارش قابل استفاده است.`, { points: 'بیش از سقف یا مانده' })
@@ -239,15 +255,15 @@ export function registerPublic(r, { db, config, needUser, providers }) {
       const st = await getSettings(db)
       // هزینهٔ ارسال سمت سرور و از ارائه‌دهندهٔ ارسال گرفته می‌شود (کارت ۴.۷)؛ مقدارِ ارسالیِ کلاینت هرگز ملاک نیست.
       const shipping = await shippingCostFor({ db, config, providers }, { subtotal, shipMethod, province, city: customer.city })
-      total = subtotal - discount - pointsDiscount + shipping
+      total = subtotal - discount - tierDiscount - pointsDiscount + shipping
       if (payment === 'online' && !st.onlinePayment) throw new HttpError(400, 'پرداخت آنلاین فعال نیست.', { payment: 'پرداخت آنلاین فعال نیست.' })
       if (payment === 'installment') {
         if (!st.installmentPayment) throw new HttpError(400, 'پرداخت اقساطی فعال نیست.', { payment: 'پرداخت اقساطی فعال نیست.' })
         const info = await providers.installment.getPlans({ amount: total })
         if (!info.eligible || !info.plans.some((x) => x.months === installmentMonths)) throw new HttpError(400, 'مبلغ یا مدت اقساط مجاز نیست.', { installmentMonths: 'مدت اقساط نامعتبر است.' })
       }
-      const id = Number((await db.prepare('INSERT INTO orders (user_id, name, phone, city, address, note, total, province, postal, ship_method, payment, shipping, discount, coupon, installment_months, invoice_company, invoice_eco_code, invoice_national_id, email) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(ctx.user?.id ?? null, customer.name, customer.phone, customer.city, customer.address, customer.note, total, province, postalRaw, shipMethod, payment, shipping, discount, couponCode, installmentMonths, buyer.company, buyer.economicCode, buyer.nationalId, customer.email)).lastInsertRowid)
+      const id = Number((await db.prepare('INSERT INTO orders (user_id, name, phone, city, address, note, total, province, postal, ship_method, payment, shipping, discount, coupon, installment_months, invoice_company, invoice_eco_code, invoice_national_id, email, tier_discount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(ctx.user?.id ?? null, customer.name, customer.phone, customer.city, customer.address, customer.note, total, province, postalRaw, shipMethod, payment, shipping, discount, couponCode, installmentMonths, buyer.company, buyer.economicCode, buyer.nationalId, customer.email, tierDiscount)).lastInsertRowid)
       const code = `AB${100000 + id}`
       await db.prepare('UPDATE orders SET code = ? WHERE id = ?').run(code, id)
       // کارت ۶.۱ — کسر امتیاز مصرف‌شده در دفترکل (داخل همان تراکنش سفارش)
@@ -258,7 +274,7 @@ export function registerPublic(r, { db, config, needUser, providers }) {
       const ins = db.prepare('INSERT INTO order_items (order_id, product_id, variant_id, name, price, qty) VALUES (?, ?, ?, ?, ?, ?)')
       for (const l of lines) await ins.run(id, l.productId, l.variantId, l.name, l.price, l.qty)
       if (mvIds.length) await db.prepare(`UPDATE stock_movements SET order_id = ? WHERE id IN (${mvIds.map(() => '?').join(',')})`).run(id, ...mvIds)
-      const result = { id, code, total, subtotal, shipping, discount, coupon: couponCode, pointsUsed, pointsDiscount, status: 'pending', payment, paymentStatus: 'pending', installmentMonths }
+      const result = { id, code, total, subtotal, shipping, discount, coupon: couponCode, tierDiscount, pointsUsed, pointsDiscount, status: 'pending', payment, paymentStatus: 'pending', installmentMonths }
       if (key) await db.prepare('UPDATE idempotency_keys SET result = ? WHERE key = ?').run(JSON.stringify(result), key)
       return { result }
     })

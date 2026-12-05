@@ -224,6 +224,14 @@ export default function Cart() {
     api('/api/points/mine', { token }).then((d) => { if (!off) setPtsInfo(d) }).catch(() => {})
     return () => { off = true }
   }, [token])
+  // کارت ۶.۲ — تخفیف پلکانی: نمایش پلهٔ برقرار و «فاصله تا پلهٔ بعدی» (محاسبهٔ نهایی همیشه سمت سرور)
+  const tiers = String(site.tierDiscount || '').split(',').map((s) => s.trim()).filter(Boolean).map((s) => {
+    const [min, pct] = s.split(':').map(Number)
+    return Number.isFinite(min) && min > 0 && Number.isFinite(pct) && pct > 0 ? { min, pct } : null
+  }).filter(Boolean).sort((a, b) => b.min - a.min)
+  const tier = tiers.find((t) => total >= t.min) || null
+  const nextTier = [...tiers].reverse().find((t) => t.min > total) || null
+  const tierDiscount = tier ? Math.floor((total * tier.pct) / 100) : 0
 
   // کد تخفیف با هر تغییر جمع سبد دوباره بررسی می‌شود
   useEffect(() => {
@@ -243,14 +251,14 @@ export default function Cart() {
 
   const discount = coupon?.discount || 0
   const ptsValue = ptsInfo?.value || 0
-  const maxPts = ptsInfo && ptsValue > 0 ? Math.max(0, Math.min(ptsInfo.balance, Math.floor(((total - discount) * ptsInfo.maxPercent) / 100 / ptsValue))) : 0
+  const maxPts = ptsInfo && ptsValue > 0 ? Math.max(0, Math.min(ptsInfo.balance, Math.floor(((total - discount - tierDiscount) * ptsInfo.maxPercent) / 100 / ptsValue))) : 0
   const usedPts = Math.min(pts || 0, maxPts)
   const pointsDiscount = usedPts * ptsValue
   const freeFrom = site.freeShippingFrom || 0
   // تا وقتی پیش‌نمایش نرخ نرسیده، همان منطق قدیمی (هزینهٔ پایهٔ تنظیمات) نمایش داده می‌شود
   const quoted = quotes?.offers?.find((o) => o.method === shipMethod && o.available !== false)
   const shipFee = quoted ? quoted.cost : (shipMethod === 'pickup' || (freeFrom > 0 && total >= freeFrom) ? 0 : site.shippingFee || 0)
-  const payable = total - discount - pointsDiscount + shipFee
+  const payable = total - discount - tierDiscount - pointsDiscount + shipFee
 
   if (done) {
     const { order, customer, items: lines, expected } = done
@@ -318,7 +326,9 @@ export default function Cart() {
               <dl className="space-y-1.5 text-[14px]">
                 {pct > 0 && <p className="rounded-md bg-green-50 p-2 text-[12px] text-green-800">قیمت ویژهٔ {partner.segmentText} ({toFa(pct)}٪) اعمال شده است.</p>}
                 <div className="flex justify-between"><dt>جمع کالاها</dt><dd>{formatPrice(total)}</dd></div>
+                {tiers.length > 0 && <p className="rounded-md bg-snow p-2 text-[12px] text-muted">{tier ? <>تخفیف پلکانی {toFa(tier.pct)}٪ فعال است.</> : nextTier ? <>با خرید {formatPrice(nextTier.min - total)} بیشتر، {toFa(nextTier.pct)}٪ تخفیف پلکانی می‌گیرید.</> : null}</p>}
                 {discount > 0 && <div className="flex justify-between text-green-700"><dt>تخفیف</dt><dd>−{formatPrice(discount)}</dd></div>}
+                {tierDiscount > 0 && <div className="flex justify-between text-green-700"><dt>تخفیف پلکانی ({toFa(tier.pct)}٪)</dt><dd>−{formatPrice(tierDiscount)}</dd></div>}
                 {pointsDiscount > 0 && <div className="flex justify-between text-green-700"><dt>امتیاز ({toFa(usedPts)})</dt><dd>−{formatPrice(pointsDiscount)}</dd></div>}
                 <div className="flex justify-between"><dt>هزینه ارسال ({quoted?.label || (shipMethod === 'pickup' ? 'تحویل حضوری' : 'ارسال')})</dt><dd className="text-end">{shipMethod === 'pickup' ? 'رایگان' : shipFee > 0 ? formatPrice(shipFee) : freeFrom > 0 && total >= freeFrom ? 'رایگان' : (site.shippingText || 'هنگام تأیید سفارش اعلام می‌شود')}</dd></div>
                 {quoted?.eta && shipFee > 0 && <p className="text-[12px] text-muted">زمان تقریبی تحویل: {quoted.eta}</p>}

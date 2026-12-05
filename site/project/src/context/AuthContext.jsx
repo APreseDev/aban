@@ -30,7 +30,7 @@ export function AuthProvider({ children }) {
 
   const accept = useCallback((r) => { write(r.token); setToken(r.token); setUser(r.user); return r.user }, [])
   const login = useCallback(async (phone, password) => accept(await api('/api/auth/login', { method: 'POST', body: { phone, password } })), [accept])
-  const register = useCallback(async (name, phone, password) => accept(await api('/api/auth/register', { method: 'POST', body: { name, phone, password } })), [accept])
+  const register = useCallback(async (name, phone, password, referral) => accept(await api('/api/auth/register', { method: 'POST', body: { name, phone, password, referral } })), [accept])
   const logout = useCallback(() => { write(null); setToken(null); setUser(null) }, [])
 
   const value = useMemo(() => ({ token, user, checking, login, register, logout, accept, setUser, partner, loadPartner }), [token, user, checking, login, register, logout, accept, partner, loadPartner])

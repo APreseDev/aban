@@ -217,7 +217,13 @@ function Points() {
   const { token } = useAuth()
   const [data, setData] = useState(null)
   const [err, setErr] = useState('')
+  const [copied, setCopied] = useState(false)
+  const [refCode, setRefCode] = useState('')
   useEffect(() => { api('/api/points/mine', { token }).then(setData).catch((x) => setErr(x.message)) }, [token])
+  // کارت ۶.۲ — کد معرف و لینک دعوت
+  useEffect(() => { api('/api/auth/me', { token }).then((u) => setRefCode(u.referralCode || '')).catch(() => {}) }, [token])
+  const invite = refCode ? `${window.location.origin}/register/?ref=${refCode}` : ''
+  const copy = async () => { try { await navigator.clipboard.writeText(invite); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* بی‌خیال */ } }
   const faDate = (s) => (s ? new Date(s).toLocaleDateString('fa-IR') : '—')
   return (
     <section className={card} aria-labelledby="pt">
@@ -226,6 +232,12 @@ function Points() {
       {!data && !err && <p role="status" className="text-muted">در حال بارگذاری…</p>}
       {data && (
         <>
+          {refCode && (
+            <p className="mb-3 rounded-lg bg-snow p-3 text-[13px]">
+              کد معرف شما: <strong dir="ltr">{refCode}</strong> — دوستانتان با ثبت‌نام از طریق لینک دعوت و نخستین خریدِ تحویل‌شده، برای شما و خودشان امتیاز می‌گیرند.
+              <button type="button" onClick={copy} className="ms-2 text-primary hover:underline">{copied ? 'کپی شد' : 'کپی لینک دعوت'}</button>
+            </p>
+          )}
           <p className="text-[13px] text-muted">
             مانده فعلی: <strong className="text-[18px] text-ink">{toFa(data.balance)}</strong> امتیاز
             {data.value > 0 && <> (معادل {formatPrice(data.balance * data.value)} تخفیف)</>}

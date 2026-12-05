@@ -2740,3 +2740,54 @@ test('G13: امتیاز باشگاه مشتریان (۶.۱) — کسب در تح
   assert.equal(guest.json.pointsUsed, 0)
   assert.equal((await call('GET', '/api/points/mine')).status, 401)
 })
+
+test('G14: کد معرف و تخفیف پلکانی (۶.۲) — دعوت، پاداش یک‌بار، ضد سوءاستفاده، پله‌ها', async (t) => {
+  const { call, close, db } = await boot(); t.after(close)
+  const admin = (await call('POST', '/api/auth/login', { body: { phone: '09120000000', password: 'AdminPass123' } })).json.token
+  const patch = (id, status) => call('PATCH', `/api/admin/orders/${id}`, { token: admin, body: { status } })
+  const p = await db.prepare("SELECT id, price FROM products WHERE slug = 'mock-faucet-black' AND in_stock = 1").get()
+
+  // ۱) کاربر معرف: کد معرف خودکار ساخته و پایدار است
+  const ref = await call('POST', '/api/auth/register', { body: { name: 'معرف', phone: '09351110000', password: 'Secret1234' } })
+  assert.equal(ref.status, 201)
+  const me1 = await call('GET', '/api/auth/me', { token: ref.json.token })
+  assert.match(me1.json.referralCode, /^[A-HJ-NP-Z2-9]{8}$/, 'کد معرف ۸ نویسه از الفبای بدون ابهام')
+  assert.equal((await call('GET', '/api/auth/me', { token: ref.json.token })).json.referralCode, me1.json.referralCode, 'کد معرف پایدار است')
+
+  // ۲) ثبت‌نام با کد غلط → ۴۰۰؛ با کد درست (حروف کوچک هم) → متصل می‌شود.
+  // «معرف = خود کاربر» در ثبت‌نام شدنی نیست (ثبت‌نام همیشه شمارهٔ تازه می‌سازد)؛ گارد سمت سرور برای دفاعِ لایه‌ای مانده است.
+  assert.equal((await call('POST', '/api/auth/register', { body: { name: 'نو', phone: '09351110001', password: 'Secret1234', referral: 'XXXXZZ99' } })).status, 400)
+  const referee = await call('POST', '/api/auth/register', { body: { name: 'معرفیشده', phone: '09351110002', password: 'Secret1234', referral: me1.json.referralCode.toLowerCase() } })
+  assert.equal(referee.status, 201, 'کد معرف بزرگ/کوچک بودن حروف مهم نیست')
+  assert.equal((await db.prepare('SELECT referred_by FROM users WHERE id = ?').get(referee.json.user.id)).referred_by, ref.json.user.id)
+
+  // ۳) پاداش با پاداشِ صفر خاموش است؛ حتی سفارشِ تحویل‌شده
+  const o1 = await call('POST', '/api/orders', { token: referee.json.token, body: { customer, items: [{ productId: p.id, qty: 1 }] } })
+  await patch(o1.json.id, 'confirmed'); await patch(o1.json.id, 'delivered')
+  assert.equal((await call('GET', '/api/points/mine', { token: ref.json.token })).json.balance, 0)
+
+  // ۴) فعال‌سازی پاداش + حداقل مبلغ: سفارشِ زیر حداقل پاداش نمی‌دهد
+  assert.equal((await call('PUT', '/api/admin/settings', { token: admin, body: { referralRewardReferrer: 50, referralRewardReferee: 20, referralMinOrderTotal: p.price * 2 } })).status, 200)
+  assert.equal((await call('GET', '/api/points/mine', { token: ref.json.token })).json.balance, 0, 'سفارش قبلی زیر حداقل بود و پاداشی نرفت')
+
+  // ۵) نخستین سفارشِ تحویل‌شدهٔ بالای حداقل → پاداش به هر دو؛ سفارش بعدی پاداش دوباره نمی‌دهد
+  const o2 = await call('POST', '/api/orders', { token: referee.json.token, body: { customer, items: [{ productId: p.id, qty: 2 }] } })
+  await patch(o2.json.id, 'confirmed'); await patch(o2.json.id, 'delivered')
+  assert.equal((await call('GET', '/api/points/mine', { token: ref.json.token })).json.balance, 50)
+  assert.equal((await call('GET', '/api/points/mine', { token: referee.json.token })).json.balance, 20)
+  const o3 = await call('POST', '/api/orders', { token: referee.json.token, body: { customer, items: [{ productId: p.id, qty: 2 }] } })
+  await patch(o3.json.id, 'confirmed'); await patch(o3.json.id, 'delivered')
+  assert.equal((await call('GET', '/api/points/mine', { token: ref.json.token })).json.balance, 50, 'پاداش معرفی یک‌بار برای هر مشتری است')
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM referral_rewards').get()).n, 1)
+  assert.equal((await patch(o2.json.id, 'cancelled')).status, 200)
+  assert.equal((await call('GET', '/api/points/mine', { token: ref.json.token })).json.balance, 50, 'لغوی بعدی، پاداش معرفی را پس نمی‌گیرد')
+
+  // ۶) تخفیف پلکانی: پله بر «دو برابر قیمت کالا» → خرید تک‌عددی زیر آستانه = ۰، دوتایی = ۵٪
+  assert.equal((await call('PUT', '/api/admin/settings', { token: admin, body: { tierDiscount: `${p.price * 2}:5,not-a-tier` } })).status, 200, 'پلهٔ خراب نادیده گرفته می‌شود')
+  const cheap = await call('POST', '/api/orders', { body: { customer, items: [{ productId: p.id, qty: 1 }] } })
+  assert.equal(cheap.json.tierDiscount, 0)
+  const big = await call('POST', '/api/orders', { body: { customer, items: [{ productId: p.id, qty: 2 }] } })
+  assert.equal(big.json.tierDiscount, Math.floor(2 * p.price * 0.05), 'پلهٔ ۵٪ برقرار است')
+  assert.equal(big.json.total, 2 * p.price + big.json.shipping - Math.floor(2 * p.price * 0.05))
+  // سقف امتیاز روی مبلغِ پس از تخفیف پلکانی حساب می‌شود (سرور دوباره چک می‌کند؛ درخواستِ فراتر ۴۰۰ است)
+})

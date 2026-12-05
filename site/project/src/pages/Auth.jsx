@@ -13,13 +13,16 @@ export default function Auth({ mode }) {
   const { online } = useData()
   const { navigate } = useRouter()
   const next = safeNext(useSearchParams().get('next'))
-  const [f, setF] = useState({ name: '', phone: '', password: '', password2: '' })
+  const [f, setF] = useState({ name: '', phone: '', password: '', password2: '', referral: '' })
   const [err, setErr] = useState({})
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
 
   const go = (u) => navigate(next || (u.role === 'admin' ? '/admin/' : '/account/'), { replace: true })
   useEffect(() => { if (user) go(user) }, [user]) // eslint-disable-line react-hooks/exhaustive-deps
+  // کارت ۶.۲ — کد معرف از لینک دعوت (/register/?ref=CODE) پیش‌پر می‌شود
+  const refParam = (useSearchParams().get('ref') || '').trim().toUpperCase()
+  useEffect(() => { if (isReg && refParam) setF((s) => ({ ...s, referral: s.referral || refParam })) }, [isReg, refParam]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const on = (k) => (e) => { setF({ ...f, [k]: e.target.value }); if (err[k]) setErr({ ...err, [k]: undefined }) }
   const digits = (x) => x.replace(/[۰-۹]/g, (d) => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[\s-]/g, '')
@@ -35,7 +38,7 @@ export default function Auth({ mode }) {
     setErr(n)
     if (Object.keys(n).length) return
     setBusy(true)
-    try { go(isReg ? await register(f.name.trim(), digits(f.phone), f.password) : await login(digits(f.phone), f.password)) }
+    try { go(isReg ? await register(f.name.trim(), digits(f.phone), f.password, f.referral.trim().toUpperCase() || undefined) : await login(digits(f.phone), f.password)) }
     catch (x) { setErr(x.details || {}); setMsg(x.status === 0 ? 'سرور در دسترس نیست.' : x.message) } finally { setBusy(false) }
   }
 
@@ -59,6 +62,7 @@ export default function Auth({ mode }) {
               {field('phone', 'شماره موبایل', { dir: 'ltr', inputMode: 'tel', autoComplete: 'username', placeholder: '09123456789' })}
               {field('password', 'رمز عبور', { type: 'password', dir: 'ltr', autoComplete: isReg ? 'new-password' : 'current-password' })}
               {isReg && field('password2', 'تکرار رمز عبور', { type: 'password', dir: 'ltr', autoComplete: 'new-password' })}
+              {isReg && field('referral', 'کد معرف (اختیاری)', { dir: 'ltr', autoComplete: 'off', placeholder: 'مثلاً AB12CD34' })}
               {msg && <p role="alert" className="text-[13px] text-primary">{msg}</p>}
               <Button type="submit" disabled={busy} className="w-full">{busy ? 'لطفاً صبر کنید…' : isReg ? 'ثبت‌نام' : 'ورود'}</Button>
               <p className="text-center text-[13px] text-muted">
