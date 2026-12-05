@@ -33,7 +33,8 @@ export function registerAuthOtp(r, { db, config, needUser, providers }) {
     }
     const code = await issueOtp(db, config, phone, purpose)
     if (!eligible) return generic()
-    try { await providers.sms.sendSms({ to: phone, text: MESSAGES[purpose](code) }) } catch (e) { console.error('[sms] send failed', e) }
+    // ارسال پیامک در پس‌زمینه: زمان پاسخ برای همهٔ شماره‌ها یکسان است (user enumeration با زمان‌بندی ممکن نیست)
+    providers.sms.sendSms({ to: phone, text: MESSAGES[purpose](code) }).catch((e) => console.error('[sms] send failed', e))
     return generic(code)
   })
 

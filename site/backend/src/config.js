@@ -79,7 +79,7 @@ export function loadConfig(env = process.env) {
     // کش پاسخ‌های عمومی کاتالوگ در حافظه (با هر تغییر/سفارش فوراً باطل می‌شود؛ این مدت فقط برای تغییرهای پس‌زمینه مثل نرخ دلار است)
     cacheTtlMs: Number(env.CACHE_TTL_MS ?? 15_000),
     // ورود با کد پیامکی
-    otp: { ttlSec: 300, resendSec: 60, maxPerHour: 5, maxAttempts: 5 },
+    otp: { ttlSec: 300, resendSec: 60, maxPerHour: 5, maxPerDay: 10, globalMaxPerDay: 1000, maxAttempts: 5 },
     // کارت ۷.۳ — صف کارها: JOBS_QUEUE=1 ⇒ پیامک/ایمیل تبلیغاتی از طریق جدول jobs و worker می‌رود (retry دار)
     jobsQueue: env.JOBS_QUEUE === '1',
     jobsPollMs: Number(env.JOBS_POLL_MS) || 5_000,
