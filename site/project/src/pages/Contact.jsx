@@ -41,7 +41,7 @@ export default function Contact() {
       <Container className="grid gap-8 py-8 md:grid-cols-2">
         <div className="h-fit space-y-4 rounded-xl bg-white p-5 shadow-raised text-[14px] leading-7">
           <h2 className="text-[20px] font-semibold text-primary">اطلاعات تماس</h2>
-          <p id="store"><strong>نشانی:</strong> {site.address} {site.address && <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(site.address)}`} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">مسیریابی ‹</a>}</p>
+          <p id="store"><strong>نشانی:</strong> {site.address} {site.address && <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(site.address)}`} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">مسیریابی ›</a>}</p>
           {site.email && <p><strong>ایمیل:</strong> <a dir="ltr" className="inline-block text-primary" href={`mailto:${site.email}`}>{site.email}</a></p>}
           <p><strong>ساعات کاری:</strong> {site.hours}</p>
           <InstagramCard />

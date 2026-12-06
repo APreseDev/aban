@@ -58,7 +58,7 @@ export function PromoStrip() {
           <Link to="/shop/?sale=1" className="flex w-[96px] shrink-0 flex-col items-center justify-center gap-1 rounded-lg bg-primary p-2 text-center text-white transition-colors duration-200 hover:bg-primary-dark sm:w-[130px]">
             <span aria-hidden className="grid h-10 w-10 place-items-center rounded-md border-2 border-white text-[20px] font-bold">٪</span>
             <span className="text-[14px] font-semibold">تخفیف ویژه</span>
-            <span className="text-[11px]">مشاهده همه ‹</span>
+            <span className="text-[11px]">مشاهده همه ›</span>
           </Link>
         </div>
       </Container>
@@ -101,7 +101,7 @@ export function ProductPanel({ title, to, tone = 'gray', items, cta = false }) {
         <div className={`rounded-xl p-3 sm:p-4 ${t.box}`}>
           <div className="mb-3 flex items-center justify-between">
             <h2 className={`text-[15px] font-semibold ${t.title}`}>{title}</h2>
-            <Link to={to} className={`text-[12px] hover:underline ${t.link}`}>مشاهده همه ‹</Link>
+            <Link to={to} className={`text-[12px] hover:underline ${t.link}`}>مشاهده همه ›</Link>
           </div>
           <Carousel label={title}>{items.map((p) => <PanelCard key={p.id} p={p} cta={cta} />)}</Carousel>
         </div>
@@ -172,7 +172,7 @@ export function TopSellers() {
         <div className="rounded-xl border border-primary p-3 sm:p-4">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="text-[15px] font-semibold">محصولات پرطرفدار{!real && <span className="text-[11px] font-normal text-subtle"> (نمایشی)</span>}</h2>
-            <Link to="/shop/" className="text-[12px] text-graphite hover:underline">مشاهده همه ‹</Link>
+            <Link to="/shop/" className="text-[12px] text-graphite hover:underline">مشاهده همه ›</Link>
           </div>
           <ol className="grid divide-y divide-silver/60 sm:grid-cols-2 md:grid-flow-col md:grid-cols-4 md:grid-rows-3 md:divide-y-0">
             {items.map((p, i) => (

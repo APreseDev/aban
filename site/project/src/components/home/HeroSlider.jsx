@@ -77,8 +77,8 @@ export default function HeroSlider() {
               )
             })}
           </div>
-          <button type="button" aria-label="اسلاید قبلی" onClick={() => setI((i + n - 1) % n)} className={`${arrow} start-3`}><span aria-hidden>›</span></button>
-          <button type="button" aria-label="اسلاید بعدی" onClick={() => setI((i + 1) % n)} className={`${arrow} end-3`}><span aria-hidden>‹</span></button>
+          <button type="button" aria-label="اسلاید بعدی" onClick={() => setI((i + 1) % n)} className={`${arrow} start-3`}><span aria-hidden>›</span></button>
+          <button type="button" aria-label="اسلاید قبلی" onClick={() => setI((i + n - 1) % n)} className={`${arrow} end-3`}><span aria-hidden>‹</span></button>
         </div>
         <div className="mt-3 flex justify-center gap-1.5" role="tablist" aria-label="انتخاب اسلاید">
           {slides.map((s, idx) => (
