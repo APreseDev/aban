@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /account/
+Disallow: /cart/
+Disallow: /login/
+Disallow: /register/
+Disallow: /track-order/
+# پس از انتشار: خط زیر را با آدرس واقعی سایت جایگزین کنید (یا `npm run sitemap` در بک‌اند، این فایل و sitemap.xml را خودکار می‌سازد)
+# Sitemap: https://YOUR-DOMAIN/sitemap.xml

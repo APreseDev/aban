@@ -29,9 +29,9 @@ export default function Carousel({ children, label, arrows = true, className = '
       </Swiper>
       {arrows && (
         <>
-          {/* در RTL فلش سمت راست به آیتم‌های بعدی و فلش سمت چپ به آیتم‌های قبلی می‌رود. */}
-          <button type="button" aria-label="بعدی" onClick={() => api.current?.slideNext()} className={`${btn} start-1`}><span aria-hidden dir="ltr">›</span></button>
-          <button type="button" aria-label="قبلی" onClick={() => api.current?.slidePrev()} className={`${btn} end-1`}><span aria-hidden dir="ltr">‹</span></button>
+          {/* در RTL: دکمهٔ راست = قبلی، دکمهٔ چپ = بعدی (هماهنگ با جهت حرکت محتوا) */}
+          <button type="button" aria-label="قبلی" onClick={() => api.current?.slidePrev()} className={`${btn} start-1`}><span aria-hidden dir="ltr">›</span></button>
+          <button type="button" aria-label="بعدی" onClick={() => api.current?.slideNext()} className={`${btn} end-1`}><span aria-hidden dir="ltr">‹</span></button>
         </>
       )}
     </div>
