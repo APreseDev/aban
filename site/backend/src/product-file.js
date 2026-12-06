@@ -12,7 +12,7 @@ const ALIASES = {
   price: ['price', 'قیمت', 'قیمتتومان'], oldPrice: ['oldprice', 'قیمتقبل', 'قیمتقبلازتخفیف'], priceUsd: ['priceusd', 'قیمتدلاری'], oldPriceUsd: ['oldpriceusd', 'قیمتدلاریقبل'],
   stock: ['stock', 'موجودی', 'تعدادموجودی'], sku: ['sku', 'کد', 'کدمحصول'], short: ['short', 'توضیحکوتاه'], description: ['description', 'توضیحات', 'توضیحکامل'],
   image: ['image', 'تصویر'], images: ['images', 'تصاویر'], inStock: ['instock', 'وضعیت', 'موجود'],
-  priceLocked: ['pricelocked', 'قفلقیمت', 'قفل'], profitPercent: ['profitpercent', 'profit', 'حاشیسود', 'سوددرصد'],
+  priceLocked: ['pricelocked', 'قفلقیمت', 'قفل'], profitPercent: ['profitpercent', 'profit', 'حاشیهسود', 'سوددرصد'],
 }
 const squash = (s) => String(s).toLowerCase().replace(/[\s‌_()\-]/g, '').replace(/ي/g, 'ی').replace(/ك/g, 'ک')
 
@@ -22,7 +22,17 @@ export function mapProductRows(rawRows) {
   const rows = (Array.isArray(rawRows) ? rawRows : []).filter((r) => Array.isArray(r) && r.some((x) => String(x ?? '').trim() !== ''))
   const head = rows[0]
   if (!head) return { columns: [], rows: [] }
-  const map = head.map((h) => Object.entries(ALIASES).find(([, al]) => al.includes(squash(h)))?.[0])
+  const map = head.map((h) => {
+    const s = squash(h)
+    const exact = Object.entries(ALIASES).find(([, al]) => al.includes(s))?.[0]
+    if (exact) return exact
+    // fallback: بلندترین نام مستعار که ابتدای سرستون باشد (برای هدرهای طولانی مثل «قیمت دلاری (اختیاری)»)
+    let best = null, bestLen = 0
+    for (const [k, al] of Object.entries(ALIASES)) for (const a of al) {
+      if (a.length >= 3 && s.startsWith(a) && a.length > bestLen) { best = k; bestLen = a.length }
+    }
+    return best || undefined
+  })
   const columns = map.filter(Boolean)
   if (!columns.length) throw new HttpError(400, 'ستون‌های فایل شناخته نشدند. ردیف اول باید عنوان ستون‌ها باشد؛ نمونهٔ CSV را دانلود کنید.', { file: 'ستون‌ها نامعتبر‌اند' })
   const out = []
