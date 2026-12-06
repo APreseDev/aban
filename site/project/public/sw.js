@@ -1,7 +1,7 @@
 // کارت ۶.۵ + ۶.۶ — سرویس‌ورکر: اعلان‌های وب + رفتار آفلاین محدود + به‌روزرسانی امن.
 // استراتژی: API همیشه شبکه؛ صفحه‌ها network-first با برگشت به نسخهٔ کش؛ فایل‌های استاتیک (نام هش‌دار)
 // cache-first. با هر تغییر این فایل، CACHE_VERSION یکی بالا برود تا کش‌های قدیمی در activate پاک شوند.
-const CACHE_VERSION = 'aban-v1'
+const CACHE_VERSION = 'aban-v2'
 const PAGE_CACHE = `${CACHE_VERSION}-pages`
 const ASSET_CACHE = `${CACHE_VERSION}-assets`
 // مسیرهای نسبی (./) نسبت به خود سرویس‌ورکر حل می‌شوند (ریشهٔ scope)؛ پس با هر پایهٔ استقرار (/ یا /aban/) درست است.

@@ -21,16 +21,17 @@ export default function Carousel({ children, label, arrows = true, className = '
         freeMode={{ enabled: true, momentumBounce: false }}
         grabCursor
       >
-        {/* اسلاید flex است تا کارت‌ها (لینک‌های inline) عرض ثابتشان اعمال شود؛ عرض اسلاید = عرض خود کارت */}
+        {/* اسلاید flex است تا کارت‌ها (لینک‌های inline) عرض ثابتشان اعمال شود؛ عرض اسلاید = عرض خود کارت.
+            height:auto لازم است تا همهٔ اسلایدها به قد بلندترین کارت کشیده شوند و کارت‌ها هم‌ارتفاع بمانند. */}
         {Array.isArray(children)
-          ? children.map((child, i) => <SwiperSlide key={i} style={{ width: 'auto', display: 'flex', maxWidth: '100%' }}>{child}</SwiperSlide>)
-          : <SwiperSlide style={{ width: 'auto', display: 'flex', maxWidth: '100%' }}>{children}</SwiperSlide>}
+          ? children.map((child, i) => <SwiperSlide key={i} style={{ width: 'auto', height: 'auto', display: 'flex', maxWidth: '100%' }}>{child}</SwiperSlide>)
+          : <SwiperSlide style={{ width: 'auto', height: 'auto', display: 'flex', maxWidth: '100%' }}>{children}</SwiperSlide>}
       </Swiper>
       {arrows && (
         <>
-          {/* حرکت هم‌جهت با فلش: فلش راست کارت‌ها را به راست می‌برد (slidePrev در RTL) و فلش چپ به چپ */}
-          <button type="button" aria-label="بعدی" onClick={() => api.current?.slidePrev()} className={`${btn} start-1`}><span aria-hidden dir="ltr">›</span></button>
-          <button type="button" aria-label="قبلی" onClick={() => api.current?.slideNext()} className={`${btn} end-1`}><span aria-hidden dir="ltr">‹</span></button>
+          {/* در RTL فلش سمت راست به آیتم‌های بعدی و فلش سمت چپ به آیتم‌های قبلی می‌رود. */}
+          <button type="button" aria-label="بعدی" onClick={() => api.current?.slideNext()} className={`${btn} start-1`}><span aria-hidden dir="ltr">›</span></button>
+          <button type="button" aria-label="قبلی" onClick={() => api.current?.slidePrev()} className={`${btn} end-1`}><span aria-hidden dir="ltr">‹</span></button>
         </>
       )}
     </div>
