@@ -91,6 +91,8 @@ export default function Settings({ token, toast, onChanged }) {
         <h2 className="border-t border-silver pt-3 text-[14px] font-semibold sm:col-span-2">شبکه‌های اجتماعی (اختیاری)</h2>
         <Field label="لینک تلگرام" error={errs.telegram}><Input dir="ltr" value={f.telegram} onChange={set('telegram')} placeholder="https://t.me/…" /></Field>
         <Field label="لینک واتس‌اپ" error={errs.whatsapp}><Input dir="ltr" value={f.whatsapp} onChange={set('whatsapp')} placeholder="https://wa.me/98913…" /></Field>
+        <Field label="لینک فروشگاه در ترب" error={errs.torobUrl} hint="اختیاری؛ خالی = در فوتر نمایش داده نمی‌شود"><Input dir="ltr" value={f.torobUrl ?? ''} onChange={set('torobUrl')} placeholder="https://torob.com/shop/…" /></Field>
+        <Field label="لینک فروشگاه در دیجی‌کالا" error={errs.digikalaUrl} hint="اختیاری؛ خالی = در فوتر نمایش داده نمی‌شود"><Input dir="ltr" value={f.digikalaUrl ?? ''} onChange={set('digikalaUrl')} placeholder="https://www.digikala.com/…" /></Field>
         <h2 className="border-t border-silver pt-3 text-[14px] font-semibold sm:col-span-2">متن صفحه‌ها (خالی = متن پیش‌فرض سایت)</h2>
         <Field label="پرسش‌های متداول" error={errs.faqText} hint="هر پرسش و پاسخ یک بلوک است؛ خط اول = پرسش، خط‌های بعد = پاسخ؛ بین بلوک‌ها یک خط خالی بگذارید." className="sm:col-span-2"><Textarea rows={8} value={f.faqText} onChange={set('faqText')} /></Field>
         <Field label="قوانین و مقررات" error={errs.rulesText} hint="هر قانون در یک خط" className="sm:col-span-2"><Textarea rows={6} value={f.rulesText} onChange={set('rulesText')} /></Field>

@@ -12,6 +12,8 @@ export const DEFAULTS = {
   // متن‌های قابل ویرایش صفحه‌ها (خالی = متن پیش‌فرض سایت)
   faqText: '', rulesText: '', privacyText: '',
   telegram: '', whatsapp: '',
+  // لینک فروشگاه در بازارگاه‌های بیرونی (خالی = نمایش داده نمی‌شود؛ فقط پیوند، بدون همگام‌سازی قیمت/موجودی)
+  torobUrl: '', digikalaUrl: '',
   // وقتی موجودی عددی کالا به این عدد یا کمتر برسد، «تنها X عدد در انبار باقی مانده» نمایش داده می‌شود (۰ = خاموش)
   lowStockThreshold: 5,
   // پرداخت: روشن/خاموش‌کردن «پرداخت آنلاین» و «اقساط» در سبد (روش «نقدی با هماهنگی تلفنی» همیشه هست)
@@ -82,7 +84,7 @@ export async function saveSettings(db, body) {
       clean[k] = d
     }
     else if (k === 'shippingFee' || k === 'freeShippingFrom') clean[k] = String(body[k] == null || body[k] === '' ? 0 : v.int(body[k], k, { min: 0, max: 1_000_000_000, label: 'مبلغ' }))
-    else if (k === 'logo' || k === 'igPhoto' || k === 'trustImage' || k === 'trustUrl' || k === 'telegram' || k === 'whatsapp') clean[k] = v.url(body[k], k, { required: false }) || ''
+    else if (k === 'logo' || k === 'igPhoto' || k === 'trustImage' || k === 'trustUrl' || k === 'telegram' || k === 'whatsapp' || k === 'torobUrl' || k === 'digikalaUrl') clean[k] = v.url(body[k], k, { required: false }) || ''
     else if (k === 'email') {
       const t = String(body[k] ?? '').trim()
       if (t && (t.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t))) throw new HttpError(400, 'ایمیل نامعتبر است.', { email: 'ایمیل نامعتبر است.' })

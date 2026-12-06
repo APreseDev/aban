@@ -8,12 +8,22 @@ import { faDigits } from '../../utils/format.js'
 
 const quick = [['صفحه اصلی', '/'], ['فروشگاه', '/shop/'], ['وبلاگ', '/blog/'], ['درباره ما', '/about-us/'], ['تماس با ما', '/contact/'], ['سبد خرید', '/cart/']]
 // فقط لینک‌های پرکاربرد؛ بقیهٔ مسیرها از هدر و صفحات خودشان در دسترس‌اند تا فوتر جمع‌وجور بماند
-const useful = [['پیگیری سفارشات', '/track-order/'], ['فروشگاه حضوری', '/contact/#store'], ['سوالات متداول', '/faq/'], ['مرجوعی کالا', '/returns/'], ['قوانین و مقررات', '/rules/'], ['حریم خصوصی', '/privacy/']]
+const useful = [['پیگیری سفارشات', '/track-order/'], ['پیگیری مرسوله پست', 'https://tracking.post.ir'], ['فروشگاه حضوری', '/contact/#store'], ['سوالات متداول', '/faq/'], ['مرجوعی کالا', '/returns/'], ['قوانین و مقررات', '/rules/'], ['حریم خصوصی', '/privacy/']]
+const isExternal = (to) => /^https?:\/\//i.test(to)
+const linkCls = 'inline-block transition duration-200 hover:-translate-x-0.5 hover:text-primary motion-reduce:hover:translate-x-0'
 
 const Col = ({ title, links }) => (
   <nav aria-label={title}>
     <h2 className="mb-3 border-s-4 border-primary ps-2 text-[14px] font-semibold">{title}</h2>
-    <ul className="space-y-1.5 text-[13px] text-muted">{links.map(([t, to]) => <li key={t}><Link to={to} className="inline-block transition duration-200 hover:-translate-x-0.5 hover:text-primary motion-reduce:hover:translate-x-0">{t}</Link></li>)}</ul>
+    <ul className="space-y-1.5 text-[13px] text-muted">
+      {links.map(([t, to]) => (
+        <li key={t}>
+          {isExternal(to)
+            ? <a href={to} target="_blank" rel="noopener noreferrer" className={linkCls}>{t}</a>
+            : <Link to={to} className={linkCls}>{t}</Link>}
+        </li>
+      ))}
+    </ul>
   </nav>
 )
 
@@ -53,6 +63,12 @@ export default function Footer() {
                 {site.telegram && <a href={site.telegram} target="_blank" rel="noopener noreferrer" aria-label="تلگرام" className="grid size-9 place-items-center rounded-md border border-primary text-primary transition-colors duration-200 hover:bg-primary hover:text-white"><Icon d={icons.telegram} size={17} /></a>}
                 {site.whatsapp && <a href={site.whatsapp} target="_blank" rel="noopener noreferrer" aria-label="واتس‌اپ" className="grid size-9 place-items-center rounded-md border border-primary text-primary transition-colors duration-200 hover:bg-primary hover:text-white"><Icon d={icons.whatsapp} size={17} /></a>}
               </div>
+            )}
+            {(site.torobUrl || site.digikalaUrl) && (
+              <ul className="mt-3 space-y-1.5 text-[12px] text-muted">
+                {site.torobUrl && <li><a href={site.torobUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 transition-colors duration-200 hover:text-primary"><span className="text-primary"><Icon d={icons.store} size={16} /></span>فروشگاه ما در ترب</a></li>}
+                {site.digikalaUrl && <li><a href={site.digikalaUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 transition-colors duration-200 hover:text-primary"><span className="text-primary"><Icon d={icons.store} size={16} /></span>فروشگاه ما در دیجی‌کالا</a></li>}
+              </ul>
             )}
           </div>
           {site.trustImage && (
