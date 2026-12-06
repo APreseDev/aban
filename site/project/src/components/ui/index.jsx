@@ -2,7 +2,7 @@ import { useId, useState } from 'react'
 import { Link } from '../../router.jsx'
 
 export function Container({ className = '', children }) {
-  return <div className={`mx-auto w-full max-w-[1160px] px-4 ${className}`}>{children}</div>
+  return <div className={`mx-auto w-full max-w-[1280px] px-4 ${className}`}>{children}</div>
 }
 
 const variants = {

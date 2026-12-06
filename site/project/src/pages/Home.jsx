@@ -1,6 +1,7 @@
 import HeroSlider from '../components/home/HeroSlider.jsx'
 import CampaignBanner from '../components/home/CampaignBanner.jsx'
 import { CategoryStrip, PromoStrip, ProductPanel, FeaturedBox, BannerPair, BrandStrip, ContactBanner, InstagramBanner, TopSellers, byCategory } from '../components/home/sections.jsx'
+import Reveal from '../components/anim/Reveal.jsx'
 import { categoryPath } from '../data/categories.js'
 import { useData } from '../context/DataContext.jsx'
 
@@ -14,18 +15,18 @@ export default function Home() {
     <>
       <h1 className="sr-only">آبان؛ فروشگاه اینترنتی تجهیزات ساختمانی و تأسیساتی</h1>
       <HeroSlider />
-      <CategoryStrip />
-      <CampaignBanner />
-      <PromoStrip />
-      <ProductPanel title="محصولات گرمایشی" to={categoryPath('heating')} tone="dark" items={by('heating')} />
-      <FeaturedBox />
-      <BannerPair />
-      <ProductPanel title="لوله و اتصالات" to={categoryPath('pipes-fittings')} tone="gray" items={by('pipes-fittings')} />
-      <BrandStrip />
-      <ProductPanel title="لوازم بهداشتی" to={categoryPath('sanitary')} tone="gray" items={by('sanitary')} />
-      {site.instagram?.url ? <InstagramBanner /> : <ContactBanner />}
-      <ProductPanel title="شیرآلات" to={categoryPath('faucets')} tone="dark" items={by('faucets')} cta />
-      <TopSellers />
+      <Reveal><CategoryStrip /></Reveal>
+      <Reveal><CampaignBanner /></Reveal>
+      <Reveal><PromoStrip /></Reveal>
+      <Reveal><ProductPanel title="محصولات گرمایشی" to={categoryPath('heating')} tone="dark" items={by('heating')} /></Reveal>
+      <Reveal><FeaturedBox /></Reveal>
+      <Reveal><BannerPair /></Reveal>
+      <Reveal><ProductPanel title="لوله و اتصالات" to={categoryPath('pipes-fittings')} tone="gray" items={by('pipes-fittings')} /></Reveal>
+      <Reveal><BrandStrip /></Reveal>
+      <Reveal><ProductPanel title="لوازم بهداشتی" to={categoryPath('sanitary')} tone="gray" items={by('sanitary')} /></Reveal>
+      <Reveal>{site.instagram?.url ? <InstagramBanner /> : <ContactBanner />}</Reveal>
+      <Reveal><ProductPanel title="شیرآلات" to={categoryPath('faucets')} tone="dark" items={by('faucets')} cta /></Reveal>
+      <Reveal><TopSellers /></Reveal>
     </>
   )
 }

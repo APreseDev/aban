@@ -33,7 +33,7 @@ export default function ProductCard({ p, as: H = 'h3' }) {
   const low = p.inStock ? (p.variants ? variantsLowStock(p, th) : lowStockText(p.stock, th)) : ''
   const cat = findCategory(p.category)
   return (
-    <article className="card-hover group flex flex-col overflow-hidden rounded-lg border border-silver/70 bg-white">
+    <article className="card-hover group flex flex-col overflow-hidden rounded-lg border border-silver/70 bg-white hover:border-primary/40">
       <Link to={`/product/${p.slug}/`} className="block">
         <div className="img-zoom relative">
           <ProductImage src={p.image} alt={p.name} />

@@ -13,7 +13,7 @@ const useful = [['پیگیری سفارشات', '/track-order/'], ['فروشگا
 const Col = ({ title, links }) => (
   <nav aria-label={title}>
     <h2 className="mb-3 border-s-4 border-primary ps-2 text-[14px] font-semibold">{title}</h2>
-    <ul className="space-y-1.5 text-[13px] text-muted">{links.map(([t, to]) => <li key={t}><Link to={to} className="hover:text-primary">{t}</Link></li>)}</ul>
+    <ul className="space-y-1.5 text-[13px] text-muted">{links.map(([t, to]) => <li key={t}><Link to={to} className="inline-block transition duration-200 hover:-translate-x-0.5 hover:text-primary motion-reduce:hover:translate-x-0">{t}</Link></li>)}</ul>
   </nav>
 )
 
@@ -41,17 +41,17 @@ export default function Footer() {
             <h2 className="mb-3 border-s-4 border-primary ps-2 text-[14px] font-semibold">ارتباط با ما</h2>
             <ul className="space-y-3 text-[13px] text-muted">
               {site.address && <li className="flex items-start gap-2"><span className="mt-1 shrink-0 text-primary"><Icon d={icons.pin} /></span><span>{site.address}</span></li>}
-              {site.hours && <li>{site.hours}</li>}
+              {site.hours && <li className="flex items-center gap-2"><span className="shrink-0 text-primary"><Icon d={icons.clock} /></span><span>{site.hours}</span></li>}
               {site.phones.map((p, i) => (
-                <li key={p} className="flex items-center gap-2"><span className="text-primary"><Icon d={i ? icons.headset : icons.phone} /></span><a dir="ltr" className="inline-block hover:text-primary" href={`tel:${p}`}>{faDigits(p)}</a></li>
+                <li key={p} className="flex items-center gap-2"><span className="text-primary"><Icon d={i ? icons.headset : icons.phone} /></span><a dir="ltr" className="inline-block transition-colors duration-200 hover:text-primary" href={`tel:${p}`}>{faDigits(p)}</a></li>
               ))}
-              {site.email && <li className="flex items-center gap-2"><span className="text-primary"><Icon d={icons.mail} /></span><a dir="ltr" className="hover:text-primary" href={`mailto:${site.email}`}>{site.email}</a></li>}
+              {site.email && <li className="flex items-center gap-2"><span className="text-primary"><Icon d={icons.mail} /></span><a dir="ltr" className="transition-colors duration-200 hover:text-primary" href={`mailto:${site.email}`}>{site.email}</a></li>}
             </ul>
             {(site.instagram?.url || site.telegram || site.whatsapp) && (
               <div className="mt-3 flex gap-2">
                 {site.instagram?.url && <a href={site.instagram.url} target="_blank" rel="noopener noreferrer" aria-label="اینستاگرام" className="grid size-9 place-items-center rounded-md border border-primary text-primary transition-colors duration-200 hover:bg-primary hover:text-white"><InstagramGlyph size={18} /></a>}
-                {site.telegram && <a href={site.telegram} target="_blank" rel="noopener noreferrer" aria-label="تلگرام" className="grid size-9 place-items-center rounded-md border border-primary text-[12px] font-semibold text-primary transition-colors duration-200 hover:bg-primary hover:text-white">تل</a>}
-                {site.whatsapp && <a href={site.whatsapp} target="_blank" rel="noopener noreferrer" aria-label="واتس‌اپ" className="grid size-9 place-items-center rounded-md border border-primary text-[12px] font-semibold text-primary transition-colors duration-200 hover:bg-primary hover:text-white">وا</a>}
+                {site.telegram && <a href={site.telegram} target="_blank" rel="noopener noreferrer" aria-label="تلگرام" className="grid size-9 place-items-center rounded-md border border-primary text-primary transition-colors duration-200 hover:bg-primary hover:text-white"><Icon d={icons.telegram} size={17} /></a>}
+                {site.whatsapp && <a href={site.whatsapp} target="_blank" rel="noopener noreferrer" aria-label="واتس‌اپ" className="grid size-9 place-items-center rounded-md border border-primary text-primary transition-colors duration-200 hover:bg-primary hover:text-white"><Icon d={icons.whatsapp} size={17} /></a>}
               </div>
             )}
           </div>
@@ -62,7 +62,7 @@ export default function Footer() {
             </div>
           )}
         </div>
-        <p className="py-4 text-[12px] text-ink">تمامی حقوق مادی و معنوی متعلق به <span className="text-primary">{site.name}</span> می‌باشد.</p>
+        <p className="flex items-center gap-1.5 py-4 text-[12px] text-ink"><span aria-hidden className="text-primary">©</span><span>تمام حقوق مادی و معنوی متعلق به آبان است</span></p>
       </Container>
     </footer>
   )
