@@ -16,8 +16,8 @@ export default function Carousel({ children, label, arrows = true, className = '
       </div>
       {arrows && (
         <>
-          <button type="button" aria-label="بعدی" onClick={() => go(1)} className={`${btn} start-1`}><span aria-hidden>›</span></button>
-          <button type="button" aria-label="قبلی" onClick={() => go(-1)} className={`${btn} end-1`}><span aria-hidden>‹</span></button>
+          <button type="button" aria-label="بعدی" onClick={() => go(1)} className={`${btn} start-1`}><span aria-hidden dir="ltr">›</span></button>
+          <button type="button" aria-label="قبلی" onClick={() => go(-1)} className={`${btn} end-1`}><span aria-hidden dir="ltr">‹</span></button>
         </>
       )}
     </div>

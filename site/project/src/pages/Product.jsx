@@ -82,8 +82,8 @@ function Gallery({ images, name }) {
           <img src={assetUrl(cur)} alt={name} className="max-h-full max-w-full rounded-lg bg-white object-contain" onClick={(e) => e.stopPropagation()} />
           <button type="button" autoFocus aria-label="بستن" onClick={() => setOpen(false)} className="absolute end-4 top-4 grid h-10 w-10 place-items-center rounded-full bg-white text-[20px] text-ink">×</button>
           {list.length > 1 && <>
-            <button type="button" aria-label="تصویر بعدی" onClick={(e) => { e.stopPropagation(); setI((i + 1) % list.length) }} className="absolute start-4 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white text-[20px] text-ink">›</button>
-            <button type="button" aria-label="تصویر قبلی" onClick={(e) => { e.stopPropagation(); setI((i + list.length - 1) % list.length) }} className="absolute end-4 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white text-[20px] text-ink">‹</button>
+            <button type="button" aria-label="تصویر بعدی" onClick={(e) => { e.stopPropagation(); setI((i + 1) % list.length) }} className="absolute start-4 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white text-[20px] text-ink"><span dir="ltr">›</span></button>
+            <button type="button" aria-label="تصویر قبلی" onClick={(e) => { e.stopPropagation(); setI((i + list.length - 1) % list.length) }} className="absolute end-4 top-1/2 grid h-10 w-10 -translate-y-1/2 place-items-center rounded-full bg-white text-[20px] text-ink"><span dir="ltr">‹</span></button>
           </>}
         </div>
       )}
