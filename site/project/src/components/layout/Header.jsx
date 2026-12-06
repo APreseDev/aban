@@ -5,6 +5,7 @@ import { categoryPath } from '../../data/categories.js'
 import { useData } from '../../context/DataContext.jsx'
 import { useCart } from '../../context/CartContext.jsx'
 import { assetUrl } from '../../api/client.js'
+import { telClick } from '../../utils/tel.js'
 import { useAuth } from '../../context/AuthContext.jsx'
 import { useWishlist } from '../../context/WishlistContext.jsx'
 import { toFa, faDigits, normalizeFa, searchKeys } from '../../utils/format.js'
@@ -42,24 +43,33 @@ const icons = {
 }
 export { Icon, icons }
 
+// آیکون کوچک هر دسته در منوی کشویی هدر (خط‌بندی ساده، هم‌راستا با آیکون‌های سایت)
+const catIcons = {
+  faucets: <><path d="M6 8h7a3 3 0 0 1 3 3v3" /><path d="M3 8h3M18 14h3M9 5v6" /></>,
+  heating: <path d="M12 3c3 4 5 6 5 9a5 5 0 0 1-10 0c0-1.5.8-2.8 2-4 .3 1.2 1 2 2 2.4C11 8 11 5.5 12 3z" />,
+  sanitary: <path d="M12 3s6 6.2 6 10a6 6 0 0 1-12 0c0-3.8 6-10 6-10z" />,
+  'pipes-fittings': <><path d="M4 8h6a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h6" /><path d="M4 5v6M20 13v6" /></>,
+  'drip-irrigation': <><path d="M4 6h16M8 6v5M16 6v8" /><circle cx="8" cy="14" r="1.5" /><circle cx="16" cy="17" r="1.5" /></>,
+  cleaning: <><path d="m12 3 1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8z" /><path d="M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9z" /></>,
+  kitchen: <><path d="M8 3v8M6 3v5a2 2 0 0 0 4 0V3M8 11v10" /><path d="M17 3c-1.4 0-2.5 1.7-2.5 4S15.6 11 17 11h.5V3zM17.5 11v10" /></>,
+  cooling: <><path d="M12 3v18M4.7 7.5l14.6 9M19.3 7.5l-14.6 9" /><path d="m9 5 3 2 3-2M9 19l3-2 3 2" /></>,
+  tools: <path d="M14.5 6.5a4 4 0 0 0-5.2 5.2L4 17l3 3 5.3-5.3a4 4 0 0 0 5.2-5.2l-2.6 2.6-2-2z" />,
+  'tiles-ceramics': <><rect x="4" y="4" width="7" height="7" rx="1" /><rect x="13" y="4" width="7" height="7" rx="1" /><rect x="4" y="13" width="7" height="7" rx="1" /><rect x="13" y="13" width="7" height="7" rx="1" /></>,
+  default: <circle cx="12" cy="12" r="3" />,
+}
+
 const navLinks = [['nav.home', '/'], ['nav.shop', '/shop/'], ['nav.about', '/about-us/'], ['nav.contact', '/contact/'], ['nav.track', '/track-order/'], ['nav.store', '/contact/#store']]
 
-// کارت ۷.۵ — کلیدهای حالت نمایش و زبان در نوار بالای هدر؛ انتخاب‌ها در localStorage می‌مانند
+// کلید حالت نمایش در نوار بالای هدر؛ انتخاب در localStorage می‌ماند. سوییچ زبان حذف شد و سایت فقط فارسی است.
 export function ThemeAndLang() {
   const { dark, toggle } = useTheme()
-  const { lang, setLang, t } = useLang()
+  const { t } = useLang()
   return (
-    <span className="flex items-center gap-2">
-      <button type="button" onClick={toggle} aria-label={t('top.theme')} title={t('top.theme')} className="hover:text-gold" aria-pressed={dark}>
-        {dark
-          ? <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5 5l1.7 1.7M17.3 17.3 19 19M19 5l-1.7 1.7M6.7 17.3 5 19" /></svg>
-          : <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z" /></svg>}
-      </button>
-      <span aria-hidden className="h-4 w-px bg-white/30" />
-      <button type="button" onClick={() => setLang(lang === 'fa' ? 'en' : 'fa')} aria-label={t('top.lang')} title={t('top.lang')} className="font-medium hover:text-gold" dir="ltr">
-        {lang === 'fa' ? 'EN' : 'فا'}
-      </button>
-    </span>
+    <button type="button" onClick={toggle} aria-label={t('top.theme')} title={t('top.theme')} className="hover:text-gold" aria-pressed={dark}>
+      {dark
+        ? <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5 5l1.7 1.7M17.3 17.3 19 19M19 5l-1.7 1.7M6.7 17.3 5 19" /></svg>
+        : <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z" /></svg>}
+    </button>
   )
 }
 
@@ -153,7 +163,7 @@ export default function Header() {
           <ul className="hidden items-center gap-5 md:flex">
             <li className="flex items-center gap-1.5"><Icon d={icons.shield} /> ضمانت اصالت کالا</li>
             <li className="flex items-center gap-1.5"><Icon d={icons.truck} /> ارسال سریع</li>
-            {site.phones?.[0] ? <li><a href={`tel:${site.phones[0]}`} className="flex items-center gap-1.5 hover:text-gold"><Icon d={icons.headset} /> پشتیبانی تلفنی: <span dir="ltr">{faDigits(site.phones[0])}</span></a></li> : <li className="flex items-center gap-1.5"><Icon d={icons.headset} /> پشتیبانی تلفنی</li>}
+            {site.phones?.[0] ? <li><a href={`tel:${site.phones[0]}`} title="موبایل: تماس — دسکتاپ: کپی شماره" onClick={(e) => telClick(e, site.phones[0])} className="flex cursor-pointer items-center gap-1.5 hover:text-gold"><Icon d={icons.headset} /> پشتیبانی تلفنی: <span dir="ltr">{faDigits(site.phones[0])}</span></a></li> : <li className="flex items-center gap-1.5"><Icon d={icons.headset} /> پشتیبانی تلفنی</li>}
           </ul>
         </Container>
       </div>
@@ -167,16 +177,37 @@ export default function Header() {
 
           <div ref={catRef} className="relative hidden lg:block">
             <button type="button" aria-expanded={cats} aria-haspopup="true" onClick={() => setCats(!cats)}
-              className="flex h-10 items-center gap-2 rounded-lg border border-silver bg-white px-3 text-[13px] font-semibold transition-colors duration-200 hover:border-primary">
+              className={`flex h-10 items-center gap-2 rounded-lg border px-3 text-[13px] font-semibold transition-colors duration-200 ${cats ? 'border-primary text-primary' : 'border-silver text-ink hover:border-primary hover:text-primary'}`}>
               <Icon d={icons.menu} size={18} /> دسته بندی
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className={`text-silver transition-transform duration-200 ${cats ? 'rotate-180 text-primary' : ''}`}><path d="m6 9 6 6 6-6" /></svg>
             </button>
             {cats && (
-              <div className="absolute start-0 top-12 z-50 w-72 rounded-lg border border-silver/60 bg-white p-2 shadow-raised">
-                <ul>
+              <div className="absolute start-0 top-[52px] z-50 w-[21rem] overflow-hidden rounded-xl border border-silver/60 bg-white shadow-[0_14px_34px_rgba(0,0,0,0.14)] ring-1 ring-black/[0.02]">
+                <div className="flex items-center justify-between border-b border-silver/40 bg-snow px-4 py-2.5">
+                  <span className="text-[12px] font-semibold text-ink">دسته‌بندی محصولات</span>
+                  <Link to="/shop/" className="text-[11px] font-medium text-primary hover:underline">مشاهده همه</Link>
+                </div>
+                <ul className="max-h-[68vh] overflow-y-auto p-1.5">
                   {categories.map((c) => (
-                    <li key={c.slug}>
-                      <Link to={categoryPath(c.slug)} className="block rounded-md px-3 py-2 text-[13px] hover:bg-snow hover:text-primary">{c.name}</Link>
-                      {c.children?.map((x) => <Link key={x.slug} to={categoryPath(c.slug, x.slug)} className="block rounded-md px-3 py-1.5 ps-6 text-[12px] text-subtle hover:bg-snow hover:text-primary">{x.name}</Link>)}
+                    <li key={c.slug} className="group">
+                      <Link to={categoryPath(c.slug)} className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium text-ink transition-colors duration-150 hover:bg-primary/5 hover:text-primary">
+                        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-primary/[0.07] text-primary transition-colors duration-150 group-hover:bg-primary group-hover:text-white">
+                          <Icon d={catIcons[c.slug] || catIcons.default} size={15} />
+                        </span>
+                        <span className="flex-1">{c.name}</span>
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden className="text-silver transition-colors duration-150 group-hover:text-primary"><path d="m15 18-6-6 6-6" /></svg>
+                      </Link>
+                      {c.children?.length > 0 && (
+                        <ul className="mb-1 ms-[26px] border-s border-silver/50 ps-2">
+                          {c.children.map((x) => (
+                            <li key={x.slug}>
+                              <Link to={categoryPath(c.slug, x.slug)} className="flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] text-subtle transition-colors duration-150 hover:bg-primary/5 hover:text-primary">
+                                <span className="h-1 w-1 rounded-full bg-silver transition-colors duration-150 group-hover:bg-primary" aria-hidden />{x.name}
+                              </Link>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </li>
                   ))}
                 </ul>

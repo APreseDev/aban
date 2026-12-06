@@ -43,7 +43,8 @@ export const LANGS = [
 ]
 const DICTS = { fa, en }
 const KEY = 'aban-lang'
-const read = () => { try { const v = localStorage.getItem(KEY); return DICTS[v] ? v : 'fa' } catch { return 'fa' } }
+// سایت فقط فارسی است؛ حتی اگر مقدار قدیمی در localStorage مانده باشد، نادیده گرفته می‌شود.
+const read = () => 'fa'
 
 const Ctx = createContext(null)
 
